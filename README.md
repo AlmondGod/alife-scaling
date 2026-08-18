@@ -82,9 +82,11 @@ motion, and familiar-looking shapes can dominate its score.
 ```
 
 Every homogeneous particle moves at constant speed and turns according to the number of neighbors
-to its left and right. Candidate zero is always the published positive control (`α=180°`,
+to its left and right. Candidate zero is always the published parameter reference (`α=180°`,
 `β=17°`, `r=5`, `v=0.67`, density `0.08`). The remaining candidates search `α ∈ [0°, 360°]`
-and `β ∈ [0°, 60°]`. Outputs include separate GIFs for the canonical and best-ranked systems.
+and `β ∈ [0°, 60°]`. Outputs include separate GIFs for the canonical and best-ranked systems. The
+paper's population experiments used 5,000 particles and up to 100,000 steps, so smaller default
+runs are search smoke tests rather than positive-control replications.
 
 The simulator preserves the model's shuffled asynchronous updates: each particle senses, turns,
 and moves before the next particle acts. The complete nested update loop is compiled by JAX.

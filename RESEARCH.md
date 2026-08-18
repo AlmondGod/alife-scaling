@@ -12,7 +12,8 @@ are explained entirely by particle density, numerical scale, or metric artifacts
 
 ## Phase 1: establish the phase diagram
 
-1. Validate measurements against the published Primordial Particle System positive control.
+1. Validate measurements against the published Primordial Particle System reference regime at
+   its reported population size and time horizon.
 2. Search PPS rotation parameters and retain the whole Pareto front, not only one scalar optimum.
 3. Re-evaluate retained rules over unseen initial conditions.
 4. Sweep dimensions and expected neighbor counts with the same rules or matched controls.
