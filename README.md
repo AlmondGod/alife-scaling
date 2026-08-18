@@ -86,10 +86,10 @@ to its left and right. Candidate zero is always the published positive control (
 `β=17°`, `r=5`, `v=0.67`, density `0.08`). The remaining candidates search `α ∈ [0°, 360°]`
 and `β ∈ [0°, 60°]`. Outputs include separate GIFs for the canonical and best-ranked systems.
 
-The simulator preserves the model's shuffled asynchronous updates: each particle senses and moves
-before the next particle acts. The complete nested update loop is compiled by JAX. Density colors
-follow the published outer-neighbor thresholds, and PPS-specific metrics measure the fraction and
-diversity of dense structures.
+The simulator preserves the model's shuffled asynchronous updates: each particle senses, turns,
+and moves before the next particle acts. The complete nested update loop is compiled by JAX.
+Density colors follow the published outer-neighbor thresholds, and PPS-specific metrics measure
+the fraction and diversity of dense structures.
 
 Reference: [How a life-like system emerges from a simplistic particle motion
 law](https://doi.org/10.1038/srep37969).

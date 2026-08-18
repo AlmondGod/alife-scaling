@@ -33,7 +33,7 @@ def test_isolated_particle_returns_after_two_canonical_steps() -> None:
     np.testing.assert_allclose(trajectory.positions[-1], initial.positions, atol=1e-7)
 
 
-def test_particle_moves_before_new_heading_takes_effect() -> None:
+def test_particle_turns_before_moving() -> None:
     config = PPSConfig(
         particles=1,
         world_size=100,
@@ -44,11 +44,11 @@ def test_particle_moves_before_new_heading_takes_effect() -> None:
     initial = PPSState(jnp.array([[0.5, 0.5]]), jnp.array([0.0]))
     parameters = PPSParameters(jnp.array(90.0), jnp.array(0.0))
     changed = step(initial, parameters, config)
-    np.testing.assert_allclose(changed.positions, [[0.51, 0.5]], atol=1e-7)
-    np.testing.assert_allclose(changed.headings, [np.pi / 2], atol=1e-7)
+    np.testing.assert_allclose(changed.positions, [[0.5, 0.49]], atol=1e-7)
+    np.testing.assert_allclose(changed.headings, [-np.pi / 2], atol=1e-7)
 
 
-def test_left_neighbor_causes_negative_turn() -> None:
+def test_right_neighbor_causes_clockwise_turn() -> None:
     config = PPSConfig(
         particles=2,
         world_size=100,

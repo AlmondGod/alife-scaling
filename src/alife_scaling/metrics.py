@@ -196,8 +196,9 @@ def pps_density_metrics(positions: np.ndarray, radius: float) -> dict[str, float
         ],
         axis=-1,
     ).mean(axis=1)
-    probabilities = density_states[density_states > 0]
-    state_entropy = -np.sum(probabilities * np.log(probabilities)) / len(density_states)
+    state_distribution = density_states.mean(axis=0)
+    positive_probabilities = state_distribution[state_distribution > 0]
+    state_entropy = -np.sum(positive_probabilities * np.log(positive_probabilities))
     return {
         "structured_fraction": float(structured.mean()),
         "final_structured_fraction": float(structured[-1].mean()),

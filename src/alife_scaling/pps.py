@@ -112,8 +112,8 @@ def _turn_for_particle(
     heading = state.headings[particle_id]
     forward = jnp.array([jnp.cos(heading), jnp.sin(heading)])
     cross = forward[0] * delta[:, 1] - forward[1] * delta[:, 0]
-    left = jnp.sum(neighbors & (cross < 0))
-    right = jnp.sum(neighbors) - left
+    right = jnp.sum(neighbors & (cross < 0))
+    left = jnp.sum(neighbors) - right
     count = right + left
     return jnp.deg2rad(
         parameters.alpha_degrees + parameters.beta_degrees * count * jnp.sign(right - left)
@@ -131,14 +131,14 @@ def step(
             order = jnp.arange(config.particles)
 
         def update_particle(current: PPSState, particle_id: jax.Array):
-            heading = current.headings[particle_id]
+            heading = current.headings[particle_id] - _turn_for_particle(
+                current, particle_id, parameters, config
+            )
+            heading = (heading + jnp.pi) % (2 * jnp.pi) - jnp.pi
             direction = jnp.array([jnp.cos(heading), jnp.sin(heading)])
             position = (current.positions[particle_id] + config.normalized_speed * direction) % 1.0
-            moved = PPSState(current.positions.at[particle_id].set(position), current.headings)
-            heading += _turn_for_particle(moved, particle_id, parameters, config)
-            heading = (heading + jnp.pi) % (2 * jnp.pi) - jnp.pi
             next_state = PPSState(
-                moved.positions,
+                current.positions.at[particle_id].set(position),
                 current.headings.at[particle_id].set(heading),
             )
             return next_state, None
@@ -151,15 +151,13 @@ def step(
     padded_count = block_count * block_size
     receiver_ids = jnp.arange(padded_count).reshape(block_count, block_size)
     sender_ids = jnp.arange(particle_count)
-    direction = jnp.stack([jnp.cos(state.headings), jnp.sin(state.headings)], axis=-1)
-    positions = (state.positions + config.normalized_speed * direction) % 1.0
 
     def calculate_turn_block(ids: jax.Array) -> jax.Array:
         valid = ids < particle_count
         safe_ids = jnp.minimum(ids, particle_count - 1)
-        receiver_positions = positions[safe_ids]
+        receiver_positions = state.positions[safe_ids]
         receiver_headings = state.headings[safe_ids]
-        delta = periodic_displacement(receiver_positions[:, None, :], positions[None, :, :])
+        delta = periodic_displacement(receiver_positions[:, None, :], state.positions[None, :, :])
         distance_squared = jnp.sum(delta**2, axis=-1)
         neighbors = (
             (distance_squared < config.radius**2)
@@ -168,14 +166,16 @@ def step(
         )
         forward = jnp.stack([jnp.cos(receiver_headings), jnp.sin(receiver_headings)], axis=-1)
         cross = forward[:, None, 0] * delta[..., 1] - forward[:, None, 1] * delta[..., 0]
-        left = jnp.sum(neighbors & (cross < 0), axis=1)
-        right = jnp.sum(neighbors, axis=1) - left
+        right = jnp.sum(neighbors & (cross < 0), axis=1)
+        left = jnp.sum(neighbors, axis=1) - right
         count = right + left
         turn = parameters.alpha_degrees + parameters.beta_degrees * count * jnp.sign(right - left)
         return jnp.where(valid, jnp.deg2rad(turn), 0.0)
 
     turn = jax.lax.map(calculate_turn_block, receiver_ids).reshape(padded_count)[:particle_count]
-    headings = (state.headings + turn + jnp.pi) % (2 * jnp.pi) - jnp.pi
+    headings = (state.headings - turn + jnp.pi) % (2 * jnp.pi) - jnp.pi
+    direction = jnp.stack([jnp.cos(headings), jnp.sin(headings)], axis=-1)
+    positions = (state.positions + config.normalized_speed * direction) % 1.0
     return PPSState(positions, headings)
 
 

@@ -4,6 +4,7 @@ import pytest
 from alife_scaling.metrics import (
     finite_time_lyapunov,
     pareto_front,
+    pps_density_metrics,
     spatial_descriptor,
     trajectory_compression,
 )
@@ -40,3 +41,11 @@ def test_smooth_trajectory_compresses_better_than_noise() -> None:
     smooth = (initial + np.arange(20)[:, None, None] * 0.002) % 1.0
     noisy = np.concatenate([initial, rng.uniform(size=(19, 32, 2))])
     assert trajectory_compression(smooth) > trajectory_compression(noisy)
+
+
+def test_pps_density_entropy_uses_time_averaged_state_distribution() -> None:
+    sparse = np.column_stack([np.linspace(0.05, 0.95, 14), np.full(14, 0.2)])
+    angles = np.linspace(0, 2 * np.pi, 14, endpoint=False)
+    dense = 0.5 + 0.001 * np.column_stack([np.cos(angles), np.sin(angles)])
+    metrics = pps_density_metrics(np.stack([sparse, dense]), radius=0.01)
+    assert metrics["density_state_entropy"] == pytest.approx(np.log(2))
