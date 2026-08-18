@@ -1,0 +1,78 @@
+# ALife Scaling
+
+An experimental harness for asking when local particle interactions produce persistent,
+predictively compressible macro-organization instead of equilibrium or noise.
+
+The first experiment varies spatial dimension and effective connectivity while holding the
+expected neighbor count constant. This avoids the common confound where a 3D system has a
+different interaction graph simply because the volume of an interaction ball changed.
+
+## Quick start
+
+```bash
+uv sync --extra dev
+
+# Search asymmetric species-interaction matrices.
+uv run alife-scaling search \
+  --dimension 2 --neighbors 16 \
+  --particles 192 --candidates 32 --replicates 3 \
+  --output outputs/search
+
+# Test the dimension × effective-connectivity hypothesis.
+uv run alife-scaling sweep \
+  --dimensions 2 3 --neighbors 4 8 16 32 \
+  --particles 192 --replicates 3 \
+  --output outputs/sweep
+```
+
+Search writes per-run and aggregate metrics, every interaction matrix, the Pareto membership,
+and a GIF of the highest screening-ranked candidate. Sweep writes raw observations, grouped
+mean/standard-deviation summaries, and complete metadata as CSV/JSON. Outputs are designed to be
+analyzed without rerunning the simulation.
+
+## What is controlled
+
+For `N` particles in `d` dimensions on a unit torus, the interaction radius is
+
+```text
+r = (k / ((N - 1) V_d))^(1/d)
+```
+
+where `k` is the requested expected neighbor count and `V_d` is the volume of the unit ball.
+Forces are averaged over each particle's observed neighbors. Dimension therefore changes the
+geometry and topology available to the particles without trivially changing interaction degree
+or force scale.
+
+The simulator uses periodic boundaries, dynamic neighborhoods, asymmetric species interactions,
+and damped second-order motion. Its blocked JAX force calculation bounds intermediate memory at
+`O(block_size × N × d)`. Compute remains `O(N²)`, making this a controlled baseline rather than a
+claim of production-scale particle performance.
+
+## Measurements
+
+Each candidate is evaluated from paired rollouts separated by a tiny initial perturbation:
+
+- **Historical novelty** measures movement through a translation-invariant descriptor space.
+- **Macro predictability** tests whether a small model predicts held-out descriptor dynamics.
+- **Compression** is a lossless-compression proxy for trajectory description length.
+- **Spatial entropy and activity** reject frozen or collapsed worlds.
+- **Finite-time Lyapunov exponent** estimates microscopic sensitivity.
+- **Micro/macro separation** tests whether microstates diverge while coarse behavior remains close.
+
+No single number is labeled “emergence.” Search preserves the metric vector and identifies the
+Pareto front. `screening_score` is only a mean percentile rank used to select one artifact for
+visual inspection; it is not a scientific endpoint.
+
+This first version deliberately uses state-derived descriptors rather than a VLM. A VLM can be
+added as a second observer, but it should not be the only one because rendering choices, camera
+motion, and familiar-looking shapes can dominate its score.
+
+## Development
+
+```bash
+uv run pytest
+uv run ruff check .
+```
+
+See [RESEARCH.md](RESEARCH.md) for the hypothesis, analysis plan, and extension path to ASAL and
+Microcosmos.

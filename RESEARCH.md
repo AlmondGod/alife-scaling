@@ -1,0 +1,58 @@
+# Research plan
+
+## Primary hypothesis
+
+Macro-organization peaks at intermediate effective connectivity and near, but not deep inside,
+the chaotic regime. The expected signature is simultaneous temporal novelty, macrostate
+predictability, trajectory compressibility, sustained activity, and microscopic sensitivity
+that does not immediately destroy the macrostate.
+
+The null hypothesis is that these measurements change monotonically with interaction degree or
+are explained entirely by particle density, numerical scale, or metric artifacts.
+
+## Phase 1: establish the phase diagram
+
+1. Search interaction matrices in 2D and retain the whole Pareto front, not only one scalar
+   optimum.
+2. Re-evaluate retained matrices over unseen initial conditions.
+3. Sweep dimensions and expected neighbor counts with the same matrices.
+4. Plot every metric against measured degree and finite-time Lyapunov exponent, with bootstrap
+   intervals over rules and seeds.
+5. Inspect trajectories only after quantitative selection to reduce cherry-picking.
+
+The minimum useful sweep is `d ∈ {2, 3}` and `k ∈ {4, 8, 16, 32}`. Later experiments can include
+1D and 4D, but visual judgment then ceases to be comparable and state-based measurements become
+more important.
+
+## Guardrails against false emergence
+
+- Re-run with species colors permuted and rendering disabled.
+- Reject rules whose ranking fails across initial conditions.
+- Compare against frozen, independent random-walk, flocking, and maximally noisy controls.
+- Report each metric separately; random noise is incompressible but not organized.
+- Fit predictive models on held-out time ranges rather than measuring reconstruction.
+- Canonicalize VLM renderings for translation, scale, palette, and camera when that observer is
+  introduced.
+
+## Phase 2: stronger search
+
+Replace random search with MAP-Elites or CMA-ES after the measurement suite survives the controls.
+The natural behavioral archive axes are Lyapunov exponent, macro predictability, and spatial
+entropy. ASAL-style historical novelty can then be added in a VLM or video-model embedding, while
+the state metrics remain independent anti-shortcut objectives.
+
+## Phase 3: physically grounded worlds
+
+Port the observer/search interface to Microcosmos and sweep Reynolds number as a physical control
+parameter. This tests whether field-mediated interaction and low-Reynolds-number constraints
+change the phase diagram. Birth, death, resource transport, and heritable local rules should be
+added only after the simpler system distinguishes emergence from transient pattern formation.
+
+## Relevant work
+
+- [Automating the Search for Artificial Life with Foundation Models](https://arxiv.org/abs/2412.17799)
+- [What Emergence Can Possibly Mean](https://arxiv.org/abs/2410.15468)
+- [Large Language Models and Emergence: A Complex Systems Perspective](https://arxiv.org/abs/2506.11135)
+- [Neural Particle Automata](https://arxiv.org/abs/2601.16096)
+- [Microcosmos](https://arxiv.org/abs/2607.02954)
+
