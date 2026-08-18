@@ -18,6 +18,12 @@ uv run alife-scaling search \
   --particles 192 --candidates 32 --replicates 3 \
   --output outputs/search
 
+# Search the two-parameter Primordial Particle System rule.
+uv run alife-scaling pps-search \
+  --particles 800 --world-size 100 --steps 1000 \
+  --candidates 32 --replicates 3 \
+  --output outputs/pps-search
+
 # Test the dimension × effective-connectivity hypothesis.
 uv run alife-scaling sweep \
   --dimensions 2 3 --neighbors 4 8 16 32 \
@@ -66,6 +72,27 @@ visual inspection; it is not a scientific endpoint.
 This first version deliberately uses state-derived descriptors rather than a VLM. A VLM can be
 added as a second observer, but it should not be the only one because rendering choices, camera
 motion, and familiar-looking shapes can dominate its score.
+
+## Primordial Particle System
+
+`pps-search` implements the motion law from Schmickl, Stefanec, and Crailsheim (2016):
+
+```text
+Δφ = α + β N sign(R - L)
+```
+
+Every homogeneous particle moves at constant speed and turns according to the number of neighbors
+to its left and right. Candidate zero is always the published positive control (`α=180°`,
+`β=17°`, `r=5`, `v=0.67`, density `0.08`). The remaining candidates search `α ∈ [0°, 360°]`
+and `β ∈ [0°, 60°]`. Outputs include separate GIFs for the canonical and best-ranked systems.
+
+The simulator preserves the model's shuffled asynchronous updates: each particle senses and moves
+before the next particle acts. The complete nested update loop is compiled by JAX. Density colors
+follow the published outer-neighbor thresholds, and PPS-specific metrics measure the fraction and
+diversity of dense structures.
+
+Reference: [How a life-like system emerges from a simplistic particle motion
+law](https://doi.org/10.1038/srep37969).
 
 ## Development
 

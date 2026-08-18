@@ -10,9 +10,26 @@ import jax.numpy as jnp
 import numpy as np
 
 from alife_scaling.config import SimulationConfig
-from alife_scaling.metrics import EmergenceMetrics, evaluate_trajectory, pareto_front
+from alife_scaling.metrics import (
+    EmergenceMetrics,
+    evaluate_trajectory,
+    pareto_front,
+    pps_density_metrics,
+)
+from alife_scaling.pps import (
+    PPSConfig,
+    PPSParameters,
+    PPSState,
+    PPSTrajectory,
+)
+from alife_scaling.pps import (
+    initialize as initialize_pps,
+)
+from alife_scaling.pps import (
+    rollout_from_state as rollout_pps_from_state,
+)
 from alife_scaling.simulator import ParticleState, initialize, rollout_from_state
-from alife_scaling.visualize import render_gif
+from alife_scaling.visualize import render_density_gif, render_gif
 
 
 def _paired_rollout(
@@ -239,3 +256,159 @@ def run_search(
         + "\n"
     )
     return [{"candidate": index, **aggregate} for index, aggregate in enumerate(aggregates)]
+
+
+def _build_pps_evaluator(config: PPSConfig, perturbation: float):
+    simulate = jax.jit(partial(rollout_pps_from_state, config=config))
+
+    def evaluate_pps(
+        seed: int, parameters: PPSParameters
+    ) -> tuple[dict[str, float], PPSTrajectory]:
+        init_key, perturb_key, rollout_key = jax.random.split(jax.random.PRNGKey(seed), 3)
+        initial = initialize_pps(init_key, config)
+        noise = jax.random.normal(perturb_key, initial.positions.shape)
+        noise = noise * (perturbation / jnp.sqrt(jnp.mean(noise**2)))
+        perturbed = PPSState((initial.positions + noise) % 1.0, initial.headings)
+        reference = simulate(rollout_key, initial, parameters)
+        changed = simulate(rollout_key, perturbed, parameters)
+        reference_np = jax.tree.map(np.asarray, reference)
+        changed_np = jax.tree.map(np.asarray, changed)
+        species = np.zeros(config.particles, dtype=int)
+        metrics = evaluate_trajectory(
+            reference_np.positions,
+            reference_np.velocities,
+            species,
+            changed_np.positions,
+            changed_np.velocities,
+            config.radius,
+            1,
+            config.sample_every,
+            perturbation,
+        ).as_dict()
+        metrics.update(pps_density_metrics(reference_np.positions, config.radius))
+        return metrics, reference_np
+
+    return evaluate_pps
+
+
+def run_pps_search(
+    output: Path,
+    config: PPSConfig,
+    candidates: int,
+    replicates: int,
+    seed: int,
+    perturbation: float,
+) -> list[dict[str, object]]:
+    if candidates < 2:
+        raise ValueError("candidates must be at least 2")
+    rng = np.random.default_rng(seed)
+    parameter_values = [(config.alpha_degrees, config.beta_degrees)]
+    parameter_values.extend(
+        zip(
+            rng.uniform(0.0, 360.0, candidates - 1),
+            rng.uniform(0.0, 60.0, candidates - 1),
+            strict=True,
+        )
+    )
+    evaluate_pps = _build_pps_evaluator(config, perturbation)
+    rows: list[dict[str, object]] = []
+    aggregates: list[dict[str, float]] = []
+    trajectories: dict[int, PPSTrajectory] = {}
+    for candidate, (alpha, beta) in enumerate(parameter_values):
+        parameters = PPSParameters(jnp.asarray(alpha), jnp.asarray(beta))
+        candidate_metrics = []
+        for replicate in range(replicates):
+            run_seed = seed + 10_000 * candidate + replicate
+            metrics, trajectory = evaluate_pps(run_seed, parameters)
+            if replicate == 0:
+                trajectories[candidate] = trajectory
+            candidate_metrics.append(metrics)
+            rows.append(
+                {
+                    "candidate": candidate,
+                    "replicate": replicate,
+                    "seed": run_seed,
+                    "alpha_degrees": float(alpha),
+                    "beta_degrees": float(beta),
+                    **metrics,
+                }
+            )
+        aggregates.append(
+            {
+                name: float(np.mean([metrics[name] for metrics in candidate_metrics]))
+                for name in candidate_metrics[0]
+            }
+        )
+
+    pareto_objectives = [
+        "historical_novelty",
+        "macro_predictability",
+        "structured_fraction",
+        "density_state_entropy",
+    ]
+    screening_metrics = [
+        *pareto_objectives,
+        "compression",
+        "activity",
+        "micro_macro_separation",
+    ]
+    pareto_values = np.array(
+        [[aggregate[name] for name in pareto_objectives] for aggregate in aggregates]
+    )
+    screening_values = np.array(
+        [[aggregate[name] for name in screening_metrics] for aggregate in aggregates]
+    )
+    pareto_values = np.nan_to_num(pareto_values, nan=0.0, posinf=1e6, neginf=-1e6)
+    screening_values = np.nan_to_num(screening_values, nan=0.0, posinf=1e6, neginf=-1e6)
+    screening_scores = _percentile_scores(screening_values).mean(axis=1)
+    pareto = pareto_front(pareto_values)
+    for candidate, aggregate in enumerate(aggregates):
+        aggregate["screening_score"] = float(screening_scores[candidate])
+        aggregate["pareto"] = bool(pareto[candidate])
+
+    best = int(np.argmax(screening_scores))
+    output.mkdir(parents=True, exist_ok=True)
+    _write_csv(output / "runs.csv", rows)
+    _write_csv(
+        output / "candidates.csv",
+        [
+            {
+                "candidate": candidate,
+                "alpha_degrees": float(parameter_values[candidate][0]),
+                "beta_degrees": float(parameter_values[candidate][1]),
+                **aggregate,
+            }
+            for candidate, aggregate in enumerate(aggregates)
+        ],
+    )
+    render_density_gif(trajectories[best].positions, config.radius, output / "best.gif")
+    render_density_gif(trajectories[0].positions, config.radius, output / "canonical.gif")
+    (output / "search.json").write_text(
+        json.dumps(
+            {
+                "experiment": "primordial-particle-system-search",
+                "config": asdict(config),
+                "replicates": replicates,
+                "perturbation": perturbation,
+                "pareto_objectives": pareto_objectives,
+                "screening_metrics": screening_metrics,
+                "best_candidate": best,
+                "canonical_candidate": 0,
+                "parameters": [
+                    {"alpha_degrees": float(alpha), "beta_degrees": float(beta)}
+                    for alpha, beta in parameter_values
+                ],
+            },
+            indent=2,
+        )
+        + "\n"
+    )
+    return [
+        {
+            "candidate": candidate,
+            "alpha_degrees": float(parameter_values[candidate][0]),
+            "beta_degrees": float(parameter_values[candidate][1]),
+            **aggregate,
+        }
+        for candidate, aggregate in enumerate(aggregates)
+    ]

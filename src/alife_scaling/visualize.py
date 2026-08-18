@@ -46,3 +46,51 @@ def render_gif(
         loop=0,
         optimize=True,
     )
+
+
+def render_density_gif(
+    positions: np.ndarray,
+    radius: float,
+    output: Path,
+    image_size: int = 512,
+    particle_radius: int = 2,
+    frame_duration_ms: int = 80,
+) -> None:
+    frames = []
+    density_colors = np.array(
+        [(60, 100, 80), (181, 101, 29), (17, 138, 178), (255, 209, 102)], dtype=np.uint8
+    )
+    for frame_positions in positions:
+        delta = frame_positions[:, None, :] - frame_positions[None, :, :]
+        delta -= np.round(delta)
+        distances = np.linalg.norm(delta, axis=-1)
+        counts = np.sum((distances < radius) & (distances > 0), axis=1)
+        classes = np.select(
+            [counts < 13, counts <= 15, counts <= 35],
+            [0, 1, 2],
+            default=3,
+        )
+        image = Image.new("RGB", (image_size, image_size), (8, 12, 20))
+        draw = ImageDraw.Draw(image)
+        for position, density_class in zip(frame_positions, classes, strict=True):
+            x, y = position * image_size
+            color = tuple(density_colors[density_class])
+            draw.ellipse(
+                (
+                    x - particle_radius,
+                    y - particle_radius,
+                    x + particle_radius,
+                    y + particle_radius,
+                ),
+                fill=color,
+            )
+        frames.append(image)
+    output.parent.mkdir(parents=True, exist_ok=True)
+    frames[0].save(
+        output,
+        save_all=True,
+        append_images=frames[1:],
+        duration=frame_duration_ms,
+        loop=0,
+        optimize=True,
+    )

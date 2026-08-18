@@ -178,3 +178,29 @@ def pareto_front(values: np.ndarray) -> np.ndarray:
         if np.any(dominated):
             efficient[index] = False
     return efficient
+
+
+def pps_density_metrics(positions: np.ndarray, radius: float) -> dict[str, float]:
+    counts = []
+    for frame in positions:
+        distances = _pairwise_distances(frame)
+        counts.append(np.sum((distances < radius) & (distances > 0), axis=1))
+    counts_array = np.asarray(counts)
+    structured = counts_array >= 13
+    density_states = np.stack(
+        [
+            counts_array < 13,
+            (counts_array >= 13) & (counts_array <= 15),
+            (counts_array >= 16) & (counts_array <= 35),
+            counts_array > 35,
+        ],
+        axis=-1,
+    ).mean(axis=1)
+    probabilities = density_states[density_states > 0]
+    state_entropy = -np.sum(probabilities * np.log(probabilities)) / len(density_states)
+    return {
+        "structured_fraction": float(structured.mean()),
+        "final_structured_fraction": float(structured[-1].mean()),
+        "neighbor_count_variance": float(counts_array.var()),
+        "density_state_entropy": float(state_entropy),
+    }

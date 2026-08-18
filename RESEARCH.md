@@ -12,13 +12,13 @@ are explained entirely by particle density, numerical scale, or metric artifacts
 
 ## Phase 1: establish the phase diagram
 
-1. Search interaction matrices in 2D and retain the whole Pareto front, not only one scalar
-   optimum.
-2. Re-evaluate retained matrices over unseen initial conditions.
-3. Sweep dimensions and expected neighbor counts with the same matrices.
-4. Plot every metric against measured degree and finite-time Lyapunov exponent, with bootstrap
+1. Validate measurements against the published Primordial Particle System positive control.
+2. Search PPS rotation parameters and retain the whole Pareto front, not only one scalar optimum.
+3. Re-evaluate retained rules over unseen initial conditions.
+4. Sweep dimensions and expected neighbor counts with the same rules or matched controls.
+5. Plot every metric against measured degree and finite-time Lyapunov exponent, with bootstrap
    intervals over rules and seeds.
-5. Inspect trajectories only after quantitative selection to reduce cherry-picking.
+6. Inspect trajectories only after quantitative selection to reduce cherry-picking.
 
 The minimum useful sweep is `d ∈ {2, 3}` and `k ∈ {4, 8, 16, 32}`. Later experiments can include
 1D and 4D, but visual judgment then ceases to be comparable and state-based measurements become
@@ -55,4 +55,3 @@ added only after the simpler system distinguishes emergence from transient patte
 - [Large Language Models and Emergence: A Complex Systems Perspective](https://arxiv.org/abs/2506.11135)
 - [Neural Particle Automata](https://arxiv.org/abs/2601.16096)
 - [Microcosmos](https://arxiv.org/abs/2607.02954)
-
