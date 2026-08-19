@@ -59,6 +59,8 @@ claim of production-scale particle performance.
 Each candidate is evaluated from paired rollouts separated by a tiny initial perturbation:
 
 - **Historical novelty** measures movement through a translation-invariant descriptor space.
+- **ASAL open-endedness** applies Sakana's historical-nearest-neighbor similarity metric to
+  normalized state-derived embeddings.
 - **Macro predictability** tests whether a small model predicts held-out descriptor dynamics.
 - **Compression** is a lossless-compression proxy for trajectory description length.
 - **Spatial entropy and activity** reject frozen or collapsed worlds.
@@ -72,6 +74,14 @@ visual inspection; it is not a scientific endpoint.
 This first version deliberately uses state-derived descriptors rather than a VLM. A VLM can be
 added as a second observer, but it should not be the only one because rendering choices, camera
 motion, and familiar-looking shapes can dominate its score.
+
+The ASAL metric implementation is adapted from SakanaAI's Apache-licensed
+[`asal_metrics.py`](https://github.com/SakanaAI/asal/blob/main/asal_metrics.py). The observer is
+pluggable: current searches use simulation-state embeddings, while a CLIP/VLM observer can be
+added without changing the search objective.
+
+Near-constant objective columns are treated as neutral during ranking, preventing floating-point
+noise in a collapsed observer from deciding the selected candidate.
 
 ## Primordial Particle System
 

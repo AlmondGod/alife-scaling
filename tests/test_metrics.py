@@ -2,6 +2,7 @@ import numpy as np
 import pytest
 
 from alife_scaling.metrics import (
+    asal_open_endedness,
     finite_time_lyapunov,
     pareto_front,
     pps_density_metrics,
@@ -49,3 +50,10 @@ def test_pps_density_entropy_uses_time_averaged_state_distribution() -> None:
     dense = 0.5 + 0.001 * np.column_stack([np.cos(angles), np.sin(angles)])
     metrics = pps_density_metrics(np.stack([sparse, dense]), radius=0.01)
     assert metrics["density_state_entropy"] == pytest.approx(np.log(2))
+
+
+def test_asal_open_endedness_rewards_historical_novelty() -> None:
+    static = np.ones((4, 4))
+    historically_distinct = np.eye(4)
+    assert asal_open_endedness(static) == pytest.approx(0.25)
+    assert asal_open_endedness(historically_distinct) == pytest.approx(1.0)

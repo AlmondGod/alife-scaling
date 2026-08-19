@@ -165,6 +165,9 @@ def run_sweep(
 def _percentile_scores(values: np.ndarray) -> np.ndarray:
     scores = np.zeros_like(values, dtype=np.float64)
     for column in range(values.shape[1]):
+        if np.ptp(values[:, column]) < 1e-4:
+            scores[:, column] = 0.5
+            continue
         unique_values, inverse, counts = np.unique(
             values[:, column], return_inverse=True, return_counts=True
         )
@@ -173,6 +176,14 @@ def _percentile_scores(values: np.ndarray) -> np.ndarray:
         ranks = cumulative + (counts - 1) / 2
         scores[:, column] = ranks[inverse] / max(len(values) - 1, 1)
     return scores
+
+
+def _stabilize_objectives(values: np.ndarray) -> np.ndarray:
+    stabilized = values.copy()
+    for column in range(stabilized.shape[1]):
+        if np.ptp(stabilized[:, column]) < 1e-4:
+            stabilized[:, column] = stabilized[:, column].mean()
+    return stabilized
 
 
 def run_search(
@@ -207,19 +218,26 @@ def run_search(
         )
 
     pareto_objectives = [
-        "historical_novelty",
+        "asal_open_endedness",
         "macro_predictability",
         "micro_macro_separation",
     ]
-    screening_metrics = [*pareto_objectives, "compression", "activity"]
+    screening_metrics = [
+        *pareto_objectives,
+        "historical_novelty",
+        "compression",
+        "activity",
+    ]
     objective_values = np.array(
         [[aggregate[name] for name in pareto_objectives] for aggregate in aggregates]
     )
     finite_values = np.nan_to_num(objective_values, nan=0.0, posinf=1e6, neginf=-1e6)
+    finite_values = _stabilize_objectives(finite_values)
     screening_values = np.array(
         [[aggregate[name] for name in screening_metrics] for aggregate in aggregates]
     )
     screening_values = np.nan_to_num(screening_values, nan=0.0, posinf=1e6, neginf=-1e6)
+    screening_values = _stabilize_objectives(screening_values)
     screening_scores = _percentile_scores(screening_values).mean(axis=1)
     pareto = pareto_front(finite_values)
     for candidate, aggregate in enumerate(aggregates):
@@ -341,13 +359,14 @@ def run_pps_search(
         )
 
     pareto_objectives = [
-        "historical_novelty",
+        "asal_open_endedness",
         "macro_predictability",
         "structured_fraction",
         "density_state_entropy",
     ]
     screening_metrics = [
         *pareto_objectives,
+        "historical_novelty",
         "compression",
         "activity",
         "micro_macro_separation",
@@ -359,7 +378,9 @@ def run_pps_search(
         [[aggregate[name] for name in screening_metrics] for aggregate in aggregates]
     )
     pareto_values = np.nan_to_num(pareto_values, nan=0.0, posinf=1e6, neginf=-1e6)
+    pareto_values = _stabilize_objectives(pareto_values)
     screening_values = np.nan_to_num(screening_values, nan=0.0, posinf=1e6, neginf=-1e6)
+    screening_values = _stabilize_objectives(screening_values)
     screening_scores = _percentile_scores(screening_values).mean(axis=1)
     pareto = pareto_front(pareto_values)
     for candidate, aggregate in enumerate(aggregates):

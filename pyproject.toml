@@ -9,6 +9,7 @@ description = "Controlled scaling experiments for particle-based artificial life
 readme = "README.md"
 requires-python = ">=3.11"
 dependencies = [
+  "einops>=0.8",
   "jax>=0.4.30",
   "numpy>=1.26",
   "pillow>=10.0",
@@ -23,9 +24,12 @@ alife-scaling = "alife_scaling.cli:main"
 [tool.hatch.build.targets.wheel]
 packages = ["src/alife_scaling"]
 
+[tool.hatch.build.targets.wheel.force-include]
+"THIRD_PARTY_NOTICES.md" = "THIRD_PARTY_NOTICES.md"
+"LICENSES/Apache-2.0.txt" = "LICENSES/Apache-2.0.txt"
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 
 [tool.ruff]
 line-length = 100
-

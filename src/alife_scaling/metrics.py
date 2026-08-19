@@ -3,6 +3,8 @@ from dataclasses import dataclass, fields
 
 import numpy as np
 
+from alife_scaling.asal_metrics import calc_open_endedness_score
+
 
 def periodic_delta(a: np.ndarray, b: np.ndarray) -> np.ndarray:
     delta = b - a
@@ -64,6 +66,13 @@ def historical_novelty(descriptors: np.ndarray, history_window: int = 8) -> floa
     return float(np.mean(novelty) / np.sqrt(descriptors.shape[1]))
 
 
+def asal_open_endedness(descriptors: np.ndarray) -> float:
+    norms = np.linalg.norm(descriptors, axis=1, keepdims=True)
+    embeddings = descriptors / np.maximum(norms, 1e-12)
+    historical_similarity = float(calc_open_endedness_score(embeddings))
+    return float(np.clip(1.0 - historical_similarity, 0.0, 1.0))
+
+
 def macro_predictability(descriptors: np.ndarray) -> float:
     if len(descriptors) < 8:
         return 0.0
@@ -120,6 +129,7 @@ def finite_time_lyapunov(
 @dataclass(frozen=True)
 class EmergenceMetrics:
     historical_novelty: float
+    asal_open_endedness: float
     macro_predictability: float
     compression: float
     mean_spatial_entropy: float
@@ -157,6 +167,7 @@ def evaluate_trajectory(
     speed = np.linalg.norm(velocities, axis=-1)
     return EmergenceMetrics(
         historical_novelty=historical_novelty(descriptors),
+        asal_open_endedness=asal_open_endedness(descriptors),
         macro_predictability=macro_predictability(descriptors),
         compression=trajectory_compression(positions),
         mean_spatial_entropy=float(np.mean([spatial_entropy(p) for p in positions])),
