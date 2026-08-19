@@ -56,6 +56,24 @@ def render_density_gif(
     particle_radius: int = 2,
     frame_duration_ms: int = 80,
 ) -> None:
+    frames = render_density_frames(positions, radius, image_size, particle_radius)
+    output.parent.mkdir(parents=True, exist_ok=True)
+    frames[0].save(
+        output,
+        save_all=True,
+        append_images=frames[1:],
+        duration=frame_duration_ms,
+        loop=0,
+        optimize=True,
+    )
+
+
+def render_density_frames(
+    positions: np.ndarray,
+    radius: float,
+    image_size: int = 512,
+    particle_radius: int = 2,
+) -> list[Image.Image]:
     frames = []
     density_colors = np.array(
         [(60, 100, 80), (181, 101, 29), (17, 138, 178), (255, 209, 102)], dtype=np.uint8
@@ -85,12 +103,4 @@ def render_density_gif(
                 fill=color,
             )
         frames.append(image)
-    output.parent.mkdir(parents=True, exist_ok=True)
-    frames[0].save(
-        output,
-        save_all=True,
-        append_images=frames[1:],
-        duration=frame_duration_ms,
-        loop=0,
-        optimize=True,
-    )
+    return frames

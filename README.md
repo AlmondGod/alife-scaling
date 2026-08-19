@@ -24,6 +24,14 @@ uv run alife-scaling pps-search \
   --candidates 32 --replicates 3 \
   --output outputs/pps-search
 
+# Use CLIP image embeddings in the ASAL objective.
+uv sync --extra clip
+uv run alife-scaling pps-search \
+  --observer clip --clip-frames 16 \
+  --particles 800 --world-size 100 --steps 1000 \
+  --candidates 32 --replicates 3 \
+  --output outputs/pps-clip-search
+
 # Test the dimension × effective-connectivity hypothesis.
 uv run alife-scaling sweep \
   --dimensions 2 3 --neighbors 4 8 16 32 \
@@ -79,6 +87,12 @@ The ASAL metric implementation is adapted from SakanaAI's Apache-licensed
 [`asal_metrics.py`](https://github.com/SakanaAI/asal/blob/main/asal_metrics.py). The observer is
 pluggable: current searches use simulation-state embeddings, while a CLIP/VLM observer can be
 added without changing the search objective.
+
+With `--observer clip`, the simulator density-renders evenly sampled frames at CLIP resolution,
+embeds them with `openai/clip-vit-base-patch32`, and uses those normalized embeddings for ASAL
+historical novelty. `--clip-prompt "..."` additionally includes ASAL text-target alignment as an
+objective. CLIP dependencies and model weights are optional so state-only experiments remain
+lightweight and offline-capable.
 
 Near-constant objective columns are treated as neutral during ranking, preventing floating-point
 noise in a collapsed observer from deciding the selected candidate.

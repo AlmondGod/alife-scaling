@@ -9,9 +9,12 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 
+from alife_scaling.asal_metrics import calc_supervised_target_score
+from alife_scaling.clip_observer import CLIPObserver
 from alife_scaling.config import SimulationConfig
 from alife_scaling.metrics import (
     EmergenceMetrics,
+    asal_open_endedness_from_embeddings,
     evaluate_trajectory,
     pareto_front,
     pps_density_metrics,
@@ -29,7 +32,7 @@ from alife_scaling.pps import (
     rollout_from_state as rollout_pps_from_state,
 )
 from alife_scaling.simulator import ParticleState, initialize, rollout_from_state
-from alife_scaling.visualize import render_density_gif, render_gif
+from alife_scaling.visualize import render_density_frames, render_density_gif, render_gif
 
 
 def _paired_rollout(
@@ -276,7 +279,13 @@ def run_search(
     return [{"candidate": index, **aggregate} for index, aggregate in enumerate(aggregates)]
 
 
-def _build_pps_evaluator(config: PPSConfig, perturbation: float):
+def _build_pps_evaluator(
+    config: PPSConfig,
+    perturbation: float,
+    clip_observer: CLIPObserver | None = None,
+    clip_frames: int = 16,
+    clip_prompt_embedding: np.ndarray | None = None,
+):
     simulate = jax.jit(partial(rollout_pps_from_state, config=config))
 
     def evaluate_pps(
@@ -304,6 +313,22 @@ def _build_pps_evaluator(config: PPSConfig, perturbation: float):
             perturbation,
         ).as_dict()
         metrics.update(pps_density_metrics(reference_np.positions, config.radius))
+        if clip_observer is not None:
+            frame_indices = np.linspace(
+                0, len(reference_np.positions) - 1, min(clip_frames, len(reference_np.positions))
+            ).astype(int)
+            images = render_density_frames(
+                reference_np.positions[frame_indices],
+                config.radius,
+                image_size=224,
+                particle_radius=1,
+            )
+            embeddings = clip_observer.embed_images(images)
+            metrics["clip_asal_open_endedness"] = asal_open_endedness_from_embeddings(embeddings)
+            if clip_prompt_embedding is not None:
+                metrics["clip_prompt_alignment"] = float(
+                    -calc_supervised_target_score(embeddings, clip_prompt_embedding)
+                )
         return metrics, reference_np
 
     return evaluate_pps
@@ -316,9 +341,18 @@ def run_pps_search(
     replicates: int,
     seed: int,
     perturbation: float,
+    observer: str = "state",
+    clip_model: str = "openai/clip-vit-base-patch32",
+    clip_frames: int = 16,
+    clip_batch_size: int = 16,
+    clip_prompt: str | None = None,
 ) -> list[dict[str, object]]:
     if candidates < 2:
         raise ValueError("candidates must be at least 2")
+    if observer not in {"state", "clip"}:
+        raise ValueError("observer must be 'state' or 'clip'")
+    if clip_frames < 2:
+        raise ValueError("clip_frames must be at least 2")
     rng = np.random.default_rng(seed)
     parameter_values = [(config.alpha_degrees, config.beta_degrees)]
     parameter_values.extend(
@@ -328,7 +362,19 @@ def run_pps_search(
             strict=True,
         )
     )
-    evaluate_pps = _build_pps_evaluator(config, perturbation)
+    clip_observer = None
+    clip_prompt_embedding = None
+    if observer == "clip":
+        clip_observer = CLIPObserver(clip_model, clip_batch_size)
+        if clip_prompt:
+            clip_prompt_embedding = clip_observer.embed_text([clip_prompt])
+    evaluate_pps = _build_pps_evaluator(
+        config,
+        perturbation,
+        clip_observer,
+        clip_frames,
+        clip_prompt_embedding,
+    )
     rows: list[dict[str, object]] = []
     aggregates: list[dict[str, float]] = []
     trajectories: dict[int, PPSTrajectory] = {}
@@ -358,12 +404,15 @@ def run_pps_search(
             }
         )
 
+    asal_objective = "clip_asal_open_endedness" if observer == "clip" else "asal_open_endedness"
     pareto_objectives = [
-        "asal_open_endedness",
+        asal_objective,
         "macro_predictability",
         "structured_fraction",
         "density_state_entropy",
     ]
+    if clip_prompt:
+        pareto_objectives.append("clip_prompt_alignment")
     screening_metrics = [
         *pareto_objectives,
         "historical_novelty",
@@ -411,6 +460,10 @@ def run_pps_search(
                 "config": asdict(config),
                 "replicates": replicates,
                 "perturbation": perturbation,
+                "observer": observer,
+                "clip_model": clip_model if observer == "clip" else None,
+                "clip_frames": clip_frames if observer == "clip" else None,
+                "clip_prompt": clip_prompt,
                 "pareto_objectives": pareto_objectives,
                 "screening_metrics": screening_metrics,
                 "best_candidate": best,

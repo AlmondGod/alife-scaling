@@ -48,6 +48,11 @@ def build_parser() -> argparse.ArgumentParser:
     pps_search.add_argument("--replicates", type=int, default=3)
     pps_search.add_argument("--seed", type=int, default=0)
     pps_search.add_argument("--perturbation", type=float, default=1e-4)
+    pps_search.add_argument("--observer", choices=["state", "clip"], default="state")
+    pps_search.add_argument("--clip-model", default="openai/clip-vit-base-patch32")
+    pps_search.add_argument("--clip-frames", type=int, default=16)
+    pps_search.add_argument("--clip-batch-size", type=int, default=16)
+    pps_search.add_argument("--clip-prompt")
     pps_search.add_argument("--output", type=Path, required=True)
     return parser
 
@@ -72,6 +77,11 @@ def main(argv: list[str] | None = None) -> None:
             args.replicates,
             args.seed,
             args.perturbation,
+            args.observer,
+            args.clip_model,
+            args.clip_frames,
+            args.clip_batch_size,
+            args.clip_prompt,
         )
         best = max(candidates, key=lambda candidate: candidate["screening_score"])
         print(

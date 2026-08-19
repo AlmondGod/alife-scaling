@@ -67,8 +67,12 @@ def historical_novelty(descriptors: np.ndarray, history_window: int = 8) -> floa
 
 
 def asal_open_endedness(descriptors: np.ndarray) -> float:
-    norms = np.linalg.norm(descriptors, axis=1, keepdims=True)
-    embeddings = descriptors / np.maximum(norms, 1e-12)
+    return asal_open_endedness_from_embeddings(descriptors)
+
+
+def asal_open_endedness_from_embeddings(embeddings: np.ndarray) -> float:
+    norms = np.linalg.norm(embeddings, axis=1, keepdims=True)
+    embeddings = embeddings / np.maximum(norms, 1e-12)
     historical_similarity = float(calc_open_endedness_score(embeddings))
     return float(np.clip(1.0 - historical_similarity, 0.0, 1.0))
 
