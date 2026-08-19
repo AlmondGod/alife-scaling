@@ -2,7 +2,12 @@ import argparse
 from pathlib import Path
 
 from alife_scaling.config import SimulationConfig
-from alife_scaling.experiments import run_pps_search, run_search, run_sweep
+from alife_scaling.experiments import (
+    run_pps_evolution,
+    run_pps_search,
+    run_search,
+    run_sweep,
+)
 from alife_scaling.pps import PPSConfig
 
 
@@ -54,11 +59,71 @@ def build_parser() -> argparse.ArgumentParser:
     pps_search.add_argument("--clip-batch-size", type=int, default=16)
     pps_search.add_argument("--clip-prompt")
     pps_search.add_argument("--output", type=Path, required=True)
+
+    evolve = commands.add_parser("pps-evolve", help="evolve Primordial Particle Systems")
+    evolve.add_argument("--particles", type=int, default=800)
+    evolve.add_argument("--world-size", type=float, default=100.0)
+    evolve.add_argument("--radius", type=float, default=5.0)
+    evolve.add_argument("--speed", type=float, default=0.67)
+    evolve.add_argument("--alpha", type=float, default=180.0)
+    evolve.add_argument("--beta", type=float, default=17.0)
+    evolve.add_argument("--steps", type=int, default=1_000)
+    evolve.add_argument("--sample-every", type=int, default=10)
+    evolve.add_argument("--generations", type=int, default=20)
+    evolve.add_argument("--population", type=int, default=8)
+    evolve.add_argument("--elites", type=int, default=2)
+    evolve.add_argument("--alpha-sigma", type=float, default=30.0)
+    evolve.add_argument("--beta-sigma", type=float, default=6.0)
+    evolve.add_argument("--seed", type=int, default=0)
+    evolve.add_argument("--perturbation", type=float, default=1e-4)
+    evolve.add_argument("--observer", choices=["state", "clip"], default="clip")
+    evolve.add_argument("--clip-model", default="openai/clip-vit-base-patch32")
+    evolve.add_argument("--clip-frames", type=int, default=16)
+    evolve.add_argument("--clip-batch-size", type=int, default=16)
+    evolve.add_argument("--clip-prompt")
+    evolve.add_argument("--columns", type=int, default=5)
+    evolve.add_argument("--output", type=Path, required=True)
     return parser
 
 
 def main(argv: list[str] | None = None) -> None:
     args = build_parser().parse_args(argv)
+    if args.command == "pps-evolve":
+        config = PPSConfig(
+            particles=args.particles,
+            world_size=args.world_size,
+            interaction_radius=args.radius,
+            speed=args.speed,
+            alpha_degrees=args.alpha,
+            beta_degrees=args.beta,
+            steps=args.steps,
+            sample_every=args.sample_every,
+        ).validate()
+        history = run_pps_evolution(
+            args.output,
+            config,
+            args.generations,
+            args.population,
+            args.elites,
+            args.seed,
+            args.perturbation,
+            args.alpha_sigma,
+            args.beta_sigma,
+            args.observer,
+            args.clip_model,
+            args.clip_frames,
+            args.clip_batch_size,
+            args.clip_prompt,
+            args.columns,
+        )
+        best = max(history, key=lambda generation: generation["fitness"])
+        print(
+            f"Best generation: {best['generation']} "
+            f"(alpha={best['alpha_degrees']:.2f}, beta={best['beta_degrees']:.2f}, "
+            f"fitness={best['fitness']:.3f}); wrote results to {args.output}"
+        )
+        return
+
     if args.command == "pps-search":
         config = PPSConfig(
             particles=args.particles,

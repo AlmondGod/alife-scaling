@@ -2,7 +2,9 @@ import numpy as np
 import pytest
 
 from alife_scaling.experiments import (
+    _absolute_fitness,
     _build_pps_evaluator,
+    _mutate,
     _percentile_scores,
     _stabilize_objectives,
 )
@@ -40,3 +42,21 @@ def test_pps_evaluator_uses_clip_embeddings() -> None:
     metrics, _ = evaluator(0, PPSParameters(np.array(180.0), np.array(17.0)))
     assert metrics["clip_asal_open_endedness"] == 1.0
     assert metrics["clip_prompt_alignment"] == pytest.approx(1 / 3)
+
+
+def test_absolute_fitness_is_comparable_across_generations() -> None:
+    weak = [{"macro_predictability": 0.2, "density_state_entropy": 0.0}]
+    strong = [{"macro_predictability": 0.9, "density_state_entropy": np.log(4.0)}]
+    names = ["macro_predictability", "density_state_entropy"]
+    assert _absolute_fitness(weak, names)[0] == pytest.approx(0.1)
+    assert _absolute_fitness(strong, names)[0] == pytest.approx(0.95)
+
+
+def test_mutation_keeps_elites_and_respects_bounds() -> None:
+    rng = np.random.default_rng(0)
+    parents = np.array([[10.0, 5.0], [350.0, 59.0]])
+    children = _mutate(rng, parents, population=6, elites=2, alpha_sigma=90.0, beta_sigma=30.0)
+    assert children.shape == (6, 2)
+    np.testing.assert_allclose(children[:2], parents)
+    assert np.all((children[:, 0] >= 0) & (children[:, 0] < 360))
+    assert np.all((children[:, 1] >= 0) & (children[:, 1] <= 60))

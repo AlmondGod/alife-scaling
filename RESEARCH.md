@@ -37,10 +37,14 @@ more important.
 
 ## Phase 2: stronger search
 
-Replace random search with MAP-Elites or CMA-ES after the measurement suite survives the controls.
+`pps-evolve` provides a generational elitist search with CLIP-ASAL fitness. A 20-generation run of
+8 individuals showed the limiting factor is evaluation noise, not search: the same genome scored
+between 0.51 and 0.61 across generations because each evaluation used one initial condition. Before
+adding MAP-Elites or CMA-ES, average several replicates per genome (or hold evaluation seeds fixed
+across generations) so selection responds to the rule rather than the seed.
+
 The natural behavioral archive axes are Lyapunov exponent, macro predictability, and spatial
-entropy. ASAL-style historical novelty can then be added in a VLM or video-model embedding, while
-the state metrics remain independent anti-shortcut objectives.
+entropy, with the state metrics kept as independent anti-shortcut objectives alongside VLM novelty.
 
 ## Phase 3: physically grounded worlds
 

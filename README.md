@@ -97,6 +97,27 @@ lightweight and offline-capable.
 Near-constant objective columns are treated as neutral during ranking, preventing floating-point
 noise in a collapsed observer from deciding the selected candidate.
 
+## Iterative evolution
+
+`pps-evolve` runs a generational elitist search instead of one random batch:
+
+```bash
+uv run alife-scaling pps-evolve \
+  --observer clip --generations 20 --population 8 --elites 2 \
+  --particles 800 --world-size 100 --steps 1000 \
+  --seed 11 --output outputs/pps-evolve-clip
+```
+
+Each generation evaluates the whole population, keeps the top `--elites` genomes unchanged, and
+fills the rest with Gaussian mutations of sampled parents (`α` wraps at 360°, `β` clips to
+`[0°, 60°]`). Fitness is the mean of bounded metrics rather than a within-generation percentile, so
+scores are comparable across generations.
+
+Every generation contributes its best individual's final frame to `contact_sheet.png`, labeled with
+generation, `α`, `β`, and open-endedness, alongside `generations.csv`, per-individual `runs.csv`,
+and a GIF of the best genome overall. Elites are re-evaluated on a fresh seed each generation, so a
+genome's recorded fitness includes initial-condition variance rather than hiding it.
+
 ## Primordial Particle System
 
 `pps-search` implements the motion law from Schmickl, Stefanec, and Crailsheim (2016):

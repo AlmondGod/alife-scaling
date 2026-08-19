@@ -1,7 +1,7 @@
 from pathlib import Path
 
 import numpy as np
-from PIL import Image, ImageDraw
+from PIL import Image, ImageDraw, ImageFont
 
 COLORS = [
     (239, 71, 111),
@@ -104,3 +104,36 @@ def render_density_frames(
             )
         frames.append(image)
     return frames
+
+
+def render_contact_sheet(
+    tiles: list[Image.Image],
+    labels: list[str],
+    output: Path,
+    columns: int = 5,
+    tile_size: int = 256,
+    label_height: int = 26,
+    padding: int = 6,
+) -> None:
+    if not tiles:
+        raise ValueError("contact sheet needs at least one tile")
+    if len(tiles) != len(labels):
+        raise ValueError("tiles and labels must have the same length")
+    columns = max(1, min(columns, len(tiles)))
+    rows = (len(tiles) + columns - 1) // columns
+    cell_width = tile_size + padding
+    cell_height = tile_size + label_height + padding
+    sheet = Image.new(
+        "RGB",
+        (columns * cell_width + padding, rows * cell_height + padding),
+        (18, 22, 30),
+    )
+    draw = ImageDraw.Draw(sheet)
+    font = ImageFont.load_default()
+    for index, (tile, label) in enumerate(zip(tiles, labels, strict=True)):
+        x = padding + (index % columns) * cell_width
+        y = padding + (index // columns) * cell_height
+        sheet.paste(tile.resize((tile_size, tile_size), Image.LANCZOS), (x, y))
+        draw.text((x + 2, y + tile_size + 6), label, fill=(226, 232, 240), font=font)
+    output.parent.mkdir(parents=True, exist_ok=True)
+    sheet.save(output)

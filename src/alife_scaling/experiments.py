@@ -32,7 +32,12 @@ from alife_scaling.pps import (
     rollout_from_state as rollout_pps_from_state,
 )
 from alife_scaling.simulator import ParticleState, initialize, rollout_from_state
-from alife_scaling.visualize import render_density_frames, render_density_gif, render_gif
+from alife_scaling.visualize import (
+    render_contact_sheet,
+    render_density_frames,
+    render_density_gif,
+    render_gif,
+)
 
 
 def _paired_rollout(
@@ -486,3 +491,185 @@ def run_pps_search(
         }
         for candidate, aggregate in enumerate(aggregates)
     ]
+
+
+FITNESS_METRIC_SCALES = {"density_state_entropy": float(np.log(4.0))}
+
+
+def _absolute_fitness(
+    metrics_per_genome: list[dict[str, float]], fitness_metrics: list[str]
+) -> np.ndarray:
+    """Mean of bounded fitness metrics, comparable within and across generations."""
+    values = np.array(
+        [[metrics[name] for name in fitness_metrics] for metrics in metrics_per_genome]
+    )
+    values = np.nan_to_num(values, nan=0.0, posinf=1.0, neginf=0.0)
+    scales = np.array([FITNESS_METRIC_SCALES.get(name, 1.0) for name in fitness_metrics])
+    return np.clip(values / scales, 0.0, 1.0).mean(axis=1)
+
+
+def _mutate(
+    rng: np.random.Generator,
+    parents: np.ndarray,
+    population: int,
+    elites: int,
+    alpha_sigma: float,
+    beta_sigma: float,
+) -> np.ndarray:
+    children = [parents[index] for index in range(min(elites, len(parents)))]
+    while len(children) < population:
+        parent = parents[rng.integers(len(parents))]
+        alpha = (parent[0] + rng.normal(0.0, alpha_sigma)) % 360.0
+        beta = float(np.clip(parent[1] + rng.normal(0.0, beta_sigma), 0.0, 60.0))
+        children.append(np.array([alpha, beta]))
+    return np.stack(children)
+
+
+def run_pps_evolution(
+    output: Path,
+    config: PPSConfig,
+    generations: int,
+    population: int,
+    elites: int,
+    seed: int,
+    perturbation: float,
+    alpha_sigma: float = 30.0,
+    beta_sigma: float = 6.0,
+    observer: str = "state",
+    clip_model: str = "openai/clip-vit-base-patch32",
+    clip_frames: int = 16,
+    clip_batch_size: int = 16,
+    clip_prompt: str | None = None,
+    contact_sheet_columns: int = 5,
+) -> list[dict[str, object]]:
+    if generations < 1:
+        raise ValueError("generations must be at least 1")
+    if population < 2:
+        raise ValueError("population must be at least 2")
+    if not 1 <= elites < population:
+        raise ValueError("elites must be at least 1 and smaller than the population")
+    if observer not in {"state", "clip"}:
+        raise ValueError("observer must be 'state' or 'clip'")
+
+    clip_observer = None
+    clip_prompt_embedding = None
+    if observer == "clip":
+        clip_observer = CLIPObserver(clip_model, clip_batch_size)
+        if clip_prompt:
+            clip_prompt_embedding = clip_observer.embed_text([clip_prompt])
+    evaluate_pps = _build_pps_evaluator(
+        config, perturbation, clip_observer, clip_frames, clip_prompt_embedding
+    )
+
+    asal_objective = "clip_asal_open_endedness" if observer == "clip" else "asal_open_endedness"
+    fitness_metrics = [
+        asal_objective,
+        "macro_predictability",
+        "structured_fraction",
+        "density_state_entropy",
+    ]
+    if clip_prompt:
+        fitness_metrics.append("clip_prompt_alignment")
+
+    rng = np.random.default_rng(seed)
+    genomes = np.stack(
+        [np.array([config.alpha_degrees, config.beta_degrees])]
+        + [
+            np.array([rng.uniform(0.0, 360.0), rng.uniform(0.0, 60.0)])
+            for _ in range(population - 1)
+        ]
+    )
+
+    rows: list[dict[str, object]] = []
+    history: list[dict[str, object]] = []
+    tiles = []
+    labels = []
+    best_overall: tuple[float, np.ndarray, PPSTrajectory] | None = None
+
+    for generation in range(1, generations + 1):
+        metrics_per_genome = []
+        trajectories = []
+        for individual, (alpha, beta) in enumerate(genomes):
+            run_seed = seed + 1_000 * generation + individual
+            metrics, trajectory = evaluate_pps(
+                run_seed, PPSParameters(jnp.asarray(alpha), jnp.asarray(beta))
+            )
+            metrics_per_genome.append(metrics)
+            trajectories.append(trajectory)
+            rows.append(
+                {
+                    "generation": generation,
+                    "individual": individual,
+                    "seed": run_seed,
+                    "alpha_degrees": float(alpha),
+                    "beta_degrees": float(beta),
+                    **metrics,
+                }
+            )
+
+        fitness = _absolute_fitness(metrics_per_genome, fitness_metrics)
+        ranking = np.argsort(fitness)[::-1]
+        best = int(ranking[0])
+        best_metrics = metrics_per_genome[best]
+        history.append(
+            {
+                "generation": generation,
+                "alpha_degrees": float(genomes[best][0]),
+                "beta_degrees": float(genomes[best][1]),
+                "fitness": float(fitness[best]),
+                **best_metrics,
+            }
+        )
+
+        tiles.append(
+            render_density_frames(
+                trajectories[best].positions[-1][None], config.radius, image_size=256
+            )[0]
+        )
+        labels.append(
+            f"gen {generation:02d}  a={genomes[best][0]:.0f} b={genomes[best][1]:.1f} "
+            f"oe={best_metrics[asal_objective]:.3f}"
+        )
+        if best_overall is None or fitness[best] > best_overall[0]:
+            best_overall = (float(fitness[best]), genomes[best].copy(), trajectories[best])
+
+        if generation < generations:
+            genomes = _mutate(
+                rng,
+                genomes[ranking],
+                population,
+                elites,
+                alpha_sigma,
+                beta_sigma,
+            )
+
+    output.mkdir(parents=True, exist_ok=True)
+    _write_csv(output / "runs.csv", rows)
+    _write_csv(output / "generations.csv", history)
+    render_contact_sheet(tiles, labels, output / "contact_sheet.png", contact_sheet_columns)
+    render_density_gif(best_overall[2].positions, config.radius, output / "best.gif")
+    (output / "evolution.json").write_text(
+        json.dumps(
+            {
+                "experiment": "primordial-particle-system-evolution",
+                "config": asdict(config),
+                "generations": generations,
+                "population": population,
+                "elites": elites,
+                "alpha_sigma": alpha_sigma,
+                "beta_sigma": beta_sigma,
+                "perturbation": perturbation,
+                "observer": observer,
+                "clip_model": clip_model if observer == "clip" else None,
+                "clip_frames": clip_frames if observer == "clip" else None,
+                "clip_prompt": clip_prompt,
+                "fitness_metrics": fitness_metrics,
+                "best_alpha_degrees": float(best_overall[1][0]),
+                "best_beta_degrees": float(best_overall[1][1]),
+                "best_fitness": best_overall[0],
+            },
+            indent=2,
+        )
+        + "\n"
+    )
+    return history
