@@ -38,10 +38,17 @@ more important.
 ## Phase 2: stronger search
 
 `pps-evolve` provides a generational elitist search with CLIP-ASAL fitness. A 20-generation run of
-8 individuals showed the limiting factor is evaluation noise, not search: the same genome scored
-between 0.51 and 0.61 across generations because each evaluation used one initial condition. Before
-adding MAP-Elites or CMA-ES, average several replicates per genome (or hold evaluation seeds fixed
-across generations) so selection responds to the rule rather than the seed.
+8 single-type individuals showed the limiting factor is evaluation noise, not search: the same
+genome scored between 0.51 and 0.61 across generations because each evaluation used one initial
+condition. Average several replicates per genome (or hold evaluation seeds fixed across
+generations) so selection responds to the rule rather than the seed.
+
+Widening the genome helps more than widening the search. A 40-generation six-type run raised the
+structured-particle fraction from 0.34 to 0.48 through 8 elite takeovers, because per-type coupling
+gives mutation directions that single-type `α`/`β` cannot express. That run also exposes the next
+question: structure kept rising while macro predictability fell from 0.94 to roughly 0.7, so the
+scalar fitness mean is silently trading a coarse-grainable macrostate for raw aggregation. Treat
+these as separate archive axes rather than one sum.
 
 The natural behavioral archive axes are Lyapunov exponent, macro predictability, and spatial
 entropy, with the state metrics kept as independent anti-shortcut objectives alongside VLM novelty.
