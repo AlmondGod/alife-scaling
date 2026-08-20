@@ -106,6 +106,51 @@ def render_density_frames(
     return frames
 
 
+def render_type_frames(
+    positions: np.ndarray,
+    types: np.ndarray,
+    image_size: int = 512,
+    particle_radius: int = 2,
+) -> list[Image.Image]:
+    frames = []
+    for frame_positions in positions:
+        image = Image.new("RGB", (image_size, image_size), (8, 12, 20))
+        draw = ImageDraw.Draw(image)
+        for position, particle_type in zip(frame_positions, types, strict=True):
+            x, y = position * image_size
+            draw.ellipse(
+                (
+                    x - particle_radius,
+                    y - particle_radius,
+                    x + particle_radius,
+                    y + particle_radius,
+                ),
+                fill=COLORS[int(particle_type) % len(COLORS)],
+            )
+        frames.append(image)
+    return frames
+
+
+def render_type_gif(
+    positions: np.ndarray,
+    types: np.ndarray,
+    output: Path,
+    image_size: int = 512,
+    particle_radius: int = 2,
+    frame_duration_ms: int = 80,
+) -> None:
+    frames = render_type_frames(positions, types, image_size, particle_radius)
+    output.parent.mkdir(parents=True, exist_ok=True)
+    frames[0].save(
+        output,
+        save_all=True,
+        append_images=frames[1:],
+        duration=frame_duration_ms,
+        loop=0,
+        optimize=True,
+    )
+
+
 def render_contact_sheet(
     tiles: list[Image.Image],
     labels: list[str],

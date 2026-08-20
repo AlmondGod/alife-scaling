@@ -37,6 +37,8 @@ from alife_scaling.visualize import (
     render_density_frames,
     render_density_gif,
     render_gif,
+    render_type_frames,
+    render_type_gif,
 )
 
 
@@ -300,20 +302,19 @@ def _build_pps_evaluator(
         initial = initialize_pps(init_key, config)
         noise = jax.random.normal(perturb_key, initial.positions.shape)
         noise = noise * (perturbation / jnp.sqrt(jnp.mean(noise**2)))
-        perturbed = PPSState((initial.positions + noise) % 1.0, initial.headings)
+        perturbed = PPSState((initial.positions + noise) % 1.0, initial.headings, initial.types)
         reference = simulate(rollout_key, initial, parameters)
         changed = simulate(rollout_key, perturbed, parameters)
         reference_np = jax.tree.map(np.asarray, reference)
         changed_np = jax.tree.map(np.asarray, changed)
-        species = np.zeros(config.particles, dtype=int)
         metrics = evaluate_trajectory(
             reference_np.positions,
             reference_np.velocities,
-            species,
+            reference_np.types,
             changed_np.positions,
             changed_np.velocities,
             config.radius,
-            1,
+            config.types,
             config.sample_every,
             perturbation,
         ).as_dict()
@@ -384,7 +385,7 @@ def run_pps_search(
     aggregates: list[dict[str, float]] = []
     trajectories: dict[int, PPSTrajectory] = {}
     for candidate, (alpha, beta) in enumerate(parameter_values):
-        parameters = PPSParameters(jnp.asarray(alpha), jnp.asarray(beta))
+        parameters = _uniform_pps_parameters(alpha, beta, config.types)
         candidate_metrics = []
         for replicate in range(replicates):
             run_seed = seed + 10_000 * candidate + replicate
@@ -508,6 +509,30 @@ def _absolute_fitness(
     return np.clip(values / scales, 0.0, 1.0).mean(axis=1)
 
 
+def _uniform_pps_parameters(alpha: float, beta: float, types: int) -> PPSParameters:
+    return PPSParameters(
+        jnp.full((types,), float(alpha)),
+        jnp.full((types,), float(beta)),
+        jnp.ones((types, types)),
+    )
+
+
+def _decode_genome(genome: np.ndarray, types: int) -> PPSParameters:
+    """Genome layout: per-type alpha, per-type beta, then the flattened coupling matrix."""
+    alpha = genome[:types]
+    beta = genome[types : 2 * types]
+    coupling = genome[2 * types :].reshape(types, types)
+    return PPSParameters(jnp.asarray(alpha), jnp.asarray(beta), jnp.asarray(coupling))
+
+
+def _clip_genome(genome: np.ndarray, types: int) -> np.ndarray:
+    genome = genome.copy()
+    genome[:types] %= 360.0
+    genome[types : 2 * types] = np.clip(genome[types : 2 * types], 0.0, 60.0)
+    genome[2 * types :] = np.clip(genome[2 * types :], -1.0, 1.0)
+    return genome
+
+
 def _mutate(
     rng: np.random.Generator,
     parents: np.ndarray,
@@ -515,13 +540,20 @@ def _mutate(
     elites: int,
     alpha_sigma: float,
     beta_sigma: float,
+    types: int = 1,
+    coupling_sigma: float = 0.2,
 ) -> np.ndarray:
+    sigmas = np.concatenate(
+        [
+            np.full(types, alpha_sigma),
+            np.full(types, beta_sigma),
+            np.full(types * types, coupling_sigma),
+        ]
+    )
     children = [parents[index] for index in range(min(elites, len(parents)))]
     while len(children) < population:
         parent = parents[rng.integers(len(parents))]
-        alpha = (parent[0] + rng.normal(0.0, alpha_sigma)) % 360.0
-        beta = float(np.clip(parent[1] + rng.normal(0.0, beta_sigma), 0.0, 60.0))
-        children.append(np.array([alpha, beta]))
+        children.append(_clip_genome(parent + rng.normal(0.0, sigmas), types))
     return np.stack(children)
 
 
@@ -535,6 +567,7 @@ def run_pps_evolution(
     perturbation: float,
     alpha_sigma: float = 30.0,
     beta_sigma: float = 6.0,
+    coupling_sigma: float = 0.2,
     observer: str = "state",
     clip_model: str = "openai/clip-vit-base-patch32",
     clip_frames: int = 16,
@@ -571,11 +604,25 @@ def run_pps_evolution(
     if clip_prompt:
         fitness_metrics.append("clip_prompt_alignment")
 
+    types = config.types
     rng = np.random.default_rng(seed)
+    reference_genome = np.concatenate(
+        [
+            np.full(types, config.alpha_degrees),
+            np.full(types, config.beta_degrees),
+            np.ones(types * types),
+        ]
+    )
     genomes = np.stack(
-        [np.array([config.alpha_degrees, config.beta_degrees])]
+        [reference_genome]
         + [
-            np.array([rng.uniform(0.0, 360.0), rng.uniform(0.0, 60.0)])
+            np.concatenate(
+                [
+                    rng.uniform(0.0, 360.0, types),
+                    rng.uniform(0.0, 60.0, types),
+                    rng.uniform(-1.0, 1.0, types * types),
+                ]
+            )
             for _ in range(population - 1)
         ]
     )
@@ -589,11 +636,9 @@ def run_pps_evolution(
     for generation in range(1, generations + 1):
         metrics_per_genome = []
         trajectories = []
-        for individual, (alpha, beta) in enumerate(genomes):
+        for individual, genome in enumerate(genomes):
             run_seed = seed + 1_000 * generation + individual
-            metrics, trajectory = evaluate_pps(
-                run_seed, PPSParameters(jnp.asarray(alpha), jnp.asarray(beta))
-            )
+            metrics, trajectory = evaluate_pps(run_seed, _decode_genome(genome, types))
             metrics_per_genome.append(metrics)
             trajectories.append(trajectory)
             rows.append(
@@ -601,8 +646,10 @@ def run_pps_evolution(
                     "generation": generation,
                     "individual": individual,
                     "seed": run_seed,
-                    "alpha_degrees": float(alpha),
-                    "beta_degrees": float(beta),
+                    "genome": json.dumps([round(value, 4) for value in genome.tolist()]),
+                    "mean_alpha_degrees": float(np.mean(genome[:types])),
+                    "mean_beta_degrees": float(np.mean(genome[types : 2 * types])),
+                    "mean_coupling": float(np.mean(genome[2 * types :])),
                     **metrics,
                 }
             )
@@ -611,25 +658,39 @@ def run_pps_evolution(
         ranking = np.argsort(fitness)[::-1]
         best = int(ranking[0])
         best_metrics = metrics_per_genome[best]
+        best_genome = genomes[best]
         history.append(
             {
                 "generation": generation,
-                "alpha_degrees": float(genomes[best][0]),
-                "beta_degrees": float(genomes[best][1]),
+                "genome": json.dumps([round(value, 4) for value in best_genome.tolist()]),
+                "mean_alpha_degrees": float(np.mean(best_genome[:types])),
+                "mean_beta_degrees": float(np.mean(best_genome[types : 2 * types])),
+                "mean_coupling": float(np.mean(best_genome[2 * types :])),
                 "fitness": float(fitness[best]),
                 **best_metrics,
             }
         )
 
-        tiles.append(
-            render_density_frames(
-                trajectories[best].positions[-1][None], config.radius, image_size=256
+        best_trajectory = trajectories[best]
+        if types > 1:
+            tile = render_type_frames(
+                best_trajectory.positions[-1][None], best_trajectory.types, image_size=256
             )[0]
-        )
-        labels.append(
-            f"gen {generation:02d}  a={genomes[best][0]:.0f} b={genomes[best][1]:.1f} "
-            f"oe={best_metrics[asal_objective]:.3f}"
-        )
+            label = (
+                f"gen {generation:02d}  fit={fitness[best]:.3f} "
+                f"oe={best_metrics[asal_objective]:.3f} "
+                f"struct={best_metrics['structured_fraction']:.2f}"
+            )
+        else:
+            tile = render_density_frames(
+                best_trajectory.positions[-1][None], config.radius, image_size=256
+            )[0]
+            label = (
+                f"gen {generation:02d}  a={best_genome[0]:.0f} b={best_genome[types]:.1f} "
+                f"oe={best_metrics[asal_objective]:.3f}"
+            )
+        tiles.append(tile)
+        labels.append(label)
         if best_overall is None or fitness[best] > best_overall[0]:
             best_overall = (float(fitness[best]), genomes[best].copy(), trajectories[best])
 
@@ -641,13 +702,18 @@ def run_pps_evolution(
                 elites,
                 alpha_sigma,
                 beta_sigma,
+                types,
+                coupling_sigma,
             )
 
     output.mkdir(parents=True, exist_ok=True)
     _write_csv(output / "runs.csv", rows)
     _write_csv(output / "generations.csv", history)
     render_contact_sheet(tiles, labels, output / "contact_sheet.png", contact_sheet_columns)
-    render_density_gif(best_overall[2].positions, config.radius, output / "best.gif")
+    if types > 1:
+        render_type_gif(best_overall[2].positions, best_overall[2].types, output / "best.gif")
+    else:
+        render_density_gif(best_overall[2].positions, config.radius, output / "best.gif")
     (output / "evolution.json").write_text(
         json.dumps(
             {
@@ -658,14 +724,15 @@ def run_pps_evolution(
                 "elites": elites,
                 "alpha_sigma": alpha_sigma,
                 "beta_sigma": beta_sigma,
+                "coupling_sigma": coupling_sigma,
+                "types": types,
                 "perturbation": perturbation,
                 "observer": observer,
                 "clip_model": clip_model if observer == "clip" else None,
                 "clip_frames": clip_frames if observer == "clip" else None,
                 "clip_prompt": clip_prompt,
                 "fitness_metrics": fitness_metrics,
-                "best_alpha_degrees": float(best_overall[1][0]),
-                "best_beta_degrees": float(best_overall[1][1]),
+                "best_genome": [round(value, 4) for value in best_overall[1].tolist()],
                 "best_fitness": best_overall[0],
             },
             indent=2,

@@ -13,6 +13,7 @@ class PPSConfig:
     speed: float = 0.67
     alpha_degrees: float = 180.0
     beta_degrees: float = 17.0
+    types: int = 1
     steps: int = 1_000
     sample_every: int = 10
     force_block_size: int = 32
@@ -27,6 +28,8 @@ class PPSConfig:
             raise ValueError("interaction radius must be less than half the periodic world")
         if self.steps < 1 or self.sample_every < 1 or self.force_block_size < 1:
             raise ValueError("steps, sample_every, and force_block_size must be positive")
+        if not 1 <= self.types <= self.particles:
+            raise ValueError("types must be between 1 and particles")
         return self
 
     @property
@@ -48,27 +51,41 @@ class PPSConfig:
 class PPSState(NamedTuple):
     positions: jax.Array
     headings: jax.Array
+    types: jax.Array
 
 
 class PPSParameters(NamedTuple):
+    """Per-type rotations and a signed type-pair coupling on neighbor counts."""
+
     alpha_degrees: jax.Array
     beta_degrees: jax.Array
+    coupling: jax.Array
 
 
 class PPSTrajectory(NamedTuple):
     positions: jax.Array
     velocities: jax.Array
     headings: jax.Array
+    types: jax.Array
+
+
+def default_parameters(config: PPSConfig) -> PPSParameters:
+    return PPSParameters(
+        jnp.full((config.types,), config.alpha_degrees),
+        jnp.full((config.types,), config.beta_degrees),
+        jnp.ones((config.types, config.types)),
+    )
 
 
 def initialize(key: jax.Array, config: PPSConfig) -> PPSState:
     config.validate()
-    position_key, heading_key = jax.random.split(key)
+    position_key, heading_key, type_key = jax.random.split(key, 3)
     return PPSState(
         positions=jax.random.uniform(position_key, (config.particles, 2), dtype=jnp.float32),
         headings=jax.random.uniform(
             heading_key, (config.particles,), minval=-jnp.pi, maxval=jnp.pi
         ),
+        types=jax.random.randint(type_key, (config.particles,), 0, config.types, dtype=jnp.int32),
     )
 
 
@@ -97,10 +114,6 @@ def neighbor_counts(positions: jax.Array, radius: float, block_size: int = 32) -
     return jax.lax.map(calculate_block, receiver_ids).reshape(padded_count)[:particle_count]
 
 
-def default_parameters(config: PPSConfig) -> PPSParameters:
-    return PPSParameters(jnp.asarray(config.alpha_degrees), jnp.asarray(config.beta_degrees))
-
-
 def _turn_for_particle(
     state: PPSState, particle_id: jax.Array, parameters: PPSParameters, config: PPSConfig
 ) -> jax.Array:
@@ -109,14 +122,17 @@ def _turn_for_particle(
     neighbors = (distance_squared < config.radius**2) & (
         jnp.arange(config.particles) != particle_id
     )
+    own_type = state.types[particle_id]
+    weights = jnp.where(neighbors, parameters.coupling[own_type][state.types], 0.0)
     heading = state.headings[particle_id]
     forward = jnp.array([jnp.cos(heading), jnp.sin(heading)])
     cross = forward[0] * delta[:, 1] - forward[1] * delta[:, 0]
-    right = jnp.sum(neighbors & (cross < 0))
-    left = jnp.sum(neighbors) - right
-    count = right + left
+    right = jnp.sum(jnp.where(cross < 0, weights, 0.0))
+    left = jnp.sum(weights) - right
+    crowding = jnp.sum(jnp.abs(weights))
     return jnp.deg2rad(
-        parameters.alpha_degrees + parameters.beta_degrees * count * jnp.sign(right - left)
+        parameters.alpha_degrees[own_type]
+        + parameters.beta_degrees[own_type] * crowding * jnp.sign(right - left)
     )
 
 
@@ -140,6 +156,7 @@ def step(
             next_state = PPSState(
                 current.positions.at[particle_id].set(position),
                 current.headings.at[particle_id].set(heading),
+                current.types,
             )
             return next_state, None
 
@@ -157,6 +174,7 @@ def step(
         safe_ids = jnp.minimum(ids, particle_count - 1)
         receiver_positions = state.positions[safe_ids]
         receiver_headings = state.headings[safe_ids]
+        receiver_types = state.types[safe_ids]
         delta = periodic_displacement(receiver_positions[:, None, :], state.positions[None, :, :])
         distance_squared = jnp.sum(delta**2, axis=-1)
         neighbors = (
@@ -164,19 +182,22 @@ def step(
             & (ids[:, None] != sender_ids[None, :])
             & valid[:, None]
         )
+        weights = jnp.where(neighbors, parameters.coupling[receiver_types][:, state.types], 0.0)
         forward = jnp.stack([jnp.cos(receiver_headings), jnp.sin(receiver_headings)], axis=-1)
         cross = forward[:, None, 0] * delta[..., 1] - forward[:, None, 1] * delta[..., 0]
-        right = jnp.sum(neighbors & (cross < 0), axis=1)
-        left = jnp.sum(neighbors, axis=1) - right
-        count = right + left
-        turn = parameters.alpha_degrees + parameters.beta_degrees * count * jnp.sign(right - left)
+        right = jnp.sum(jnp.where(cross < 0, weights, 0.0), axis=1)
+        left = jnp.sum(weights, axis=1) - right
+        crowding = jnp.sum(jnp.abs(weights), axis=1)
+        turn = parameters.alpha_degrees[receiver_types] + parameters.beta_degrees[
+            receiver_types
+        ] * crowding * jnp.sign(right - left)
         return jnp.where(valid, jnp.deg2rad(turn), 0.0)
 
     turn = jax.lax.map(calculate_turn_block, receiver_ids).reshape(padded_count)[:particle_count]
     headings = (state.headings - turn + jnp.pi) % (2 * jnp.pi) - jnp.pi
     direction = jnp.stack([jnp.cos(headings), jnp.sin(headings)], axis=-1)
     positions = (state.positions + config.normalized_speed * direction) % 1.0
-    return PPSState(positions, headings)
+    return PPSState(positions, headings, state.types)
 
 
 def rollout_from_state(
@@ -209,6 +230,7 @@ def rollout_from_state(
             axis=0,
         ),
         jnp.concatenate([initial_state.headings[None], headings[sample_indices]], axis=0),
+        initial_state.types,
     )
 
 

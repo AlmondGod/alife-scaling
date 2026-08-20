@@ -47,6 +47,7 @@ def build_parser() -> argparse.ArgumentParser:
     pps_search.add_argument("--speed", type=float, default=0.67)
     pps_search.add_argument("--alpha", type=float, default=180.0)
     pps_search.add_argument("--beta", type=float, default=17.0)
+    pps_search.add_argument("--types", type=int, default=1)
     pps_search.add_argument("--steps", type=int, default=1_000)
     pps_search.add_argument("--sample-every", type=int, default=10)
     pps_search.add_argument("--candidates", type=int, default=32)
@@ -67,6 +68,7 @@ def build_parser() -> argparse.ArgumentParser:
     evolve.add_argument("--speed", type=float, default=0.67)
     evolve.add_argument("--alpha", type=float, default=180.0)
     evolve.add_argument("--beta", type=float, default=17.0)
+    evolve.add_argument("--types", type=int, default=1)
     evolve.add_argument("--steps", type=int, default=1_000)
     evolve.add_argument("--sample-every", type=int, default=10)
     evolve.add_argument("--generations", type=int, default=20)
@@ -74,6 +76,7 @@ def build_parser() -> argparse.ArgumentParser:
     evolve.add_argument("--elites", type=int, default=2)
     evolve.add_argument("--alpha-sigma", type=float, default=30.0)
     evolve.add_argument("--beta-sigma", type=float, default=6.0)
+    evolve.add_argument("--coupling-sigma", type=float, default=0.2)
     evolve.add_argument("--seed", type=int, default=0)
     evolve.add_argument("--perturbation", type=float, default=1e-4)
     evolve.add_argument("--observer", choices=["state", "clip"], default="clip")
@@ -96,6 +99,7 @@ def main(argv: list[str] | None = None) -> None:
             speed=args.speed,
             alpha_degrees=args.alpha,
             beta_degrees=args.beta,
+            types=args.types,
             steps=args.steps,
             sample_every=args.sample_every,
         ).validate()
@@ -109,6 +113,7 @@ def main(argv: list[str] | None = None) -> None:
             args.perturbation,
             args.alpha_sigma,
             args.beta_sigma,
+            args.coupling_sigma,
             args.observer,
             args.clip_model,
             args.clip_frames,
@@ -119,7 +124,8 @@ def main(argv: list[str] | None = None) -> None:
         best = max(history, key=lambda generation: generation["fitness"])
         print(
             f"Best generation: {best['generation']} "
-            f"(alpha={best['alpha_degrees']:.2f}, beta={best['beta_degrees']:.2f}, "
+            f"(mean alpha={best['mean_alpha_degrees']:.2f}, "
+            f"mean beta={best['mean_beta_degrees']:.2f}, "
             f"fitness={best['fitness']:.3f}); wrote results to {args.output}"
         )
         return
@@ -132,6 +138,7 @@ def main(argv: list[str] | None = None) -> None:
             speed=args.speed,
             alpha_degrees=args.alpha,
             beta_degrees=args.beta,
+            types=args.types,
             steps=args.steps,
             sample_every=args.sample_every,
         ).validate()

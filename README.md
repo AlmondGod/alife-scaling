@@ -118,6 +118,24 @@ generation, `α`, `β`, and open-endedness, alongside `generations.csv`, per-ind
 and a GIF of the best genome overall. Elites are re-evaluated on a fresh seed each generation, so a
 genome's recorded fitness includes initial-condition variance rather than hiding it.
 
+## Multiple particle types
+
+`--types K` generalizes the homogeneous model to `K` interacting types:
+
+```text
+Δφ = α_a + β_a · (Σ_j |w_ab|) · sign(Σ_right w_ab − Σ_left w_ab)
+```
+
+Each particle of type `a` keeps its own fixed rotation `α_a` and density response `β_a`, and the
+coupling `w_ab ∈ [-1, 1]` weights how strongly type `b` neighbors count. Crowding uses `|w|` while
+the turn direction uses signed sums, so a negative coupling genuinely reverses which way a particle
+turns instead of cancelling itself out. With `K = 1` and `w = 1` the rule is identical to the
+published law, which `tests/test_pps.py` asserts trajectory-for-trajectory against a six-type world
+with uniform coupling.
+
+Evolution genomes are `2K + K²` values (per-type `α`, per-type `β`, flattened coupling) mutated with
+separate sigmas per block, and multi-type runs render particles by type instead of by density.
+
 ## Primordial Particle System
 
 `pps-search` implements the motion law from Schmickl, Stefanec, and Crailsheim (2016):
