@@ -8,6 +8,7 @@ from alife_scaling.experiments import (
     run_search,
     run_sweep,
 )
+from alife_scaling.plots import plot_evolution
 from alife_scaling.pps import PPSConfig
 
 
@@ -86,11 +87,32 @@ def build_parser() -> argparse.ArgumentParser:
     evolve.add_argument("--clip-prompt")
     evolve.add_argument("--columns", type=int, default=5)
     evolve.add_argument("--output", type=Path, required=True)
+
+    plot = commands.add_parser("plot", help="plot evolution runs")
+    plot.add_argument(
+        "--run",
+        action="append",
+        required=True,
+        metavar="LABEL=PATH",
+        help="label and generations.csv path; repeat to overlay runs",
+    )
+    plot.add_argument("--output", type=Path, required=True)
     return parser
 
 
 def main(argv: list[str] | None = None) -> None:
     args = build_parser().parse_args(argv)
+    if args.command == "plot":
+        runs = {}
+        for entry in args.run:
+            label, _, path = entry.partition("=")
+            if not path:
+                raise SystemExit(f"--run expects LABEL=PATH, got {entry!r}")
+            runs[label] = Path(path)
+        plot_evolution(runs, args.output)
+        print(f"Wrote {args.output}")
+        return
+
     if args.command == "pps-evolve":
         config = PPSConfig(
             particles=args.particles,

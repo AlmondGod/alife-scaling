@@ -84,3 +84,20 @@ def test_mutation_bounds_every_block_of_a_multi_type_genome() -> None:
     assert np.all((children[:, :types] >= 0) & (children[:, :types] < 360))
     assert np.all((children[:, types : 2 * types] >= 0) & (children[:, types : 2 * types] <= 60))
     assert np.all(np.abs(children[:, 2 * types :]) <= 1)
+
+
+def test_plot_evolution_writes_figure(tmp_path) -> None:
+    from alife_scaling.plots import plot_evolution, read_generations
+
+    source = tmp_path / "generations.csv"
+    source.write_text(
+        "generation,genome,fitness,structured_fraction,macro_predictability\n"
+        '1,"[1, 2]",0.4,0.30,0.90\n'
+        '2,"[3, 4]",0.5,0.45,0.70\n'
+    )
+    data = read_generations(source)
+    assert "genome" not in data
+    assert data["fitness"] == [0.4, 0.5]
+
+    output = plot_evolution({"run": source}, tmp_path / "evolution.png")
+    assert output.exists() and output.stat().st_size > 0

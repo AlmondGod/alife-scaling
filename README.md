@@ -118,6 +118,19 @@ generation, `α`, `β`, and open-endedness, alongside `generations.csv`, per-ind
 and a GIF of the best genome overall. Elites are re-evaluated on a fresh seed each generation, so a
 genome's recorded fitness includes initial-condition variance rather than hiding it.
 
+## Plots
+
+```bash
+uv sync --extra plot
+uv run alife-scaling plot \
+  --run "1 type=outputs/pps-evolve-clip/generations.csv" \
+  --run "6 types=outputs/pps-evolve-6type/generations.csv" \
+  --output outputs/evolution-comparison.png
+```
+
+The figure shows best fitness per generation, structure against predictability over time, and the
+tradeoff scatter colored by generation. Repeat `--run LABEL=PATH` to overlay runs.
+
 ## Multiple particle types
 
 `--types K` generalizes the homogeneous model to `K` interacting types:

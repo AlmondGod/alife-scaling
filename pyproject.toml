@@ -17,6 +17,7 @@ dependencies = [
 
 [project.optional-dependencies]
 clip = ["flax>=0.10", "transformers>=4.47,<5"]
+plot = ["matplotlib>=3.8"]
 dev = ["pytest>=8.0", "ruff>=0.6"]
 
 [project.scripts]
