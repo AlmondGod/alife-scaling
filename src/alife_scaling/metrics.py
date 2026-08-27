@@ -3,6 +3,8 @@ from dataclasses import dataclass, fields
 
 import numpy as np
 
+from alife_scaling.asal_metrics import calc_open_endedness_score
+
 
 def periodic_delta(a: np.ndarray, b: np.ndarray) -> np.ndarray:
     delta = b - a
@@ -64,6 +66,17 @@ def historical_novelty(descriptors: np.ndarray, history_window: int = 8) -> floa
     return float(np.mean(novelty) / np.sqrt(descriptors.shape[1]))
 
 
+def asal_open_endedness(descriptors: np.ndarray) -> float:
+    return asal_open_endedness_from_embeddings(descriptors)
+
+
+def asal_open_endedness_from_embeddings(embeddings: np.ndarray) -> float:
+    norms = np.linalg.norm(embeddings, axis=1, keepdims=True)
+    embeddings = embeddings / np.maximum(norms, 1e-12)
+    historical_similarity = float(calc_open_endedness_score(embeddings))
+    return float(np.clip(1.0 - historical_similarity, 0.0, 1.0))
+
+
 def macro_predictability(descriptors: np.ndarray) -> float:
     if len(descriptors) < 8:
         return 0.0
@@ -120,6 +133,7 @@ def finite_time_lyapunov(
 @dataclass(frozen=True)
 class EmergenceMetrics:
     historical_novelty: float
+    asal_open_endedness: float
     macro_predictability: float
     compression: float
     mean_spatial_entropy: float
@@ -157,6 +171,7 @@ def evaluate_trajectory(
     speed = np.linalg.norm(velocities, axis=-1)
     return EmergenceMetrics(
         historical_novelty=historical_novelty(descriptors),
+        asal_open_endedness=asal_open_endedness(descriptors),
         macro_predictability=macro_predictability(descriptors),
         compression=trajectory_compression(positions),
         mean_spatial_entropy=float(np.mean([spatial_entropy(p) for p in positions])),
@@ -178,3 +193,30 @@ def pareto_front(values: np.ndarray) -> np.ndarray:
         if np.any(dominated):
             efficient[index] = False
     return efficient
+
+
+def pps_density_metrics(positions: np.ndarray, radius: float) -> dict[str, float]:
+    counts = []
+    for frame in positions:
+        distances = _pairwise_distances(frame)
+        counts.append(np.sum((distances < radius) & (distances > 0), axis=1))
+    counts_array = np.asarray(counts)
+    structured = counts_array >= 13
+    density_states = np.stack(
+        [
+            counts_array < 13,
+            (counts_array >= 13) & (counts_array <= 15),
+            (counts_array >= 16) & (counts_array <= 35),
+            counts_array > 35,
+        ],
+        axis=-1,
+    ).mean(axis=1)
+    state_distribution = density_states.mean(axis=0)
+    positive_probabilities = state_distribution[state_distribution > 0]
+    state_entropy = -np.sum(positive_probabilities * np.log(positive_probabilities))
+    return {
+        "structured_fraction": float(structured.mean()),
+        "final_structured_fraction": float(structured[-1].mean()),
+        "neighbor_count_variance": float(counts_array.var()),
+        "density_state_entropy": float(state_entropy),
+    }
