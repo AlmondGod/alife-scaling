@@ -101,3 +101,42 @@ def test_plot_evolution_writes_figure(tmp_path) -> None:
 
     output = plot_evolution({"run": source}, tmp_path / "evolution.png")
     assert output.exists() and output.stat().st_size > 0
+
+
+def test_spearman_is_rank_based_and_monotone_invariant() -> None:
+    from alife_scaling.analysis import spearman
+
+    values = np.array([1.0, 2.0, 3.0, 4.0, 5.0])
+    assert spearman(values, values**3) == pytest.approx(1.0)
+    assert spearman(values, -values) == pytest.approx(-1.0)
+
+
+def test_correlate_skips_metrics_missing_from_rows(tmp_path) -> None:
+    from alife_scaling.analysis import correlate, load_runs, shared_metrics
+
+    source = tmp_path / "runs.csv"
+    source.write_text(
+        "compression,macro_predictability,lyapunov\n"
+        + "\n".join(f"{i / 20},{1 - i / 20},{i}" for i in range(12))
+        + "\n"
+    )
+    rows = load_runs([source])
+    metrics = shared_metrics(rows)
+    assert "clip_asal_open_endedness" not in metrics
+    result = correlate(rows, metrics)
+    first = metrics.index("compression")
+    second = metrics.index("macro_predictability")
+    assert result.matrix[first, second] == pytest.approx(-1.0)
+    assert result.counts[first, second] == 12
+
+
+def test_analytic_flops_scale_with_steps_and_particles() -> None:
+    from alife_scaling.cost import analytic_pps_flops
+    from alife_scaling.pps import PPSConfig
+
+    base = PPSConfig(particles=100, world_size=50, steps=10).validate()
+    assert analytic_pps_flops(base.with_changes(steps=20)) == pytest.approx(
+        2 * analytic_pps_flops(base)
+    )
+    doubled = analytic_pps_flops(base.with_changes(particles=200))
+    assert doubled / analytic_pps_flops(base) > 3.5

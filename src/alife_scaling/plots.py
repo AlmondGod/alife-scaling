@@ -83,3 +83,49 @@ def plot_evolution(runs: dict[str, Path], output: Path) -> Path:
     figure.savefig(output, dpi=140)
     plt.close(figure)
     return output
+
+
+def plot_correlations(result, rows, output: Path) -> Path:
+    try:
+        import matplotlib
+
+        matplotlib.use("Agg")
+        import matplotlib.pyplot as plt
+    except ImportError as error:
+        raise RuntimeError("plotting requires the optional extra: uv sync --extra plot") from error
+
+    import numpy as np
+
+    highlights = [
+        ("compression", "clip_asal_open_endedness"),
+        ("compression", "structured_fraction"),
+        ("lyapunov", "macro_predictability"),
+    ]
+    available = [pair for pair in highlights if all(name in result.metrics for name in pair)]
+    figure, axes = plt.subplots(1, 1 + len(available), figsize=(5.6 + 4.2 * len(available), 5.2))
+    axes = np.atleast_1d(axes)
+
+    image = axes[0].imshow(result.matrix, cmap="coolwarm", vmin=-1, vmax=1)
+    axes[0].set_xticks(range(len(result.metrics)))
+    axes[0].set_xticklabels(result.metrics, rotation=90, fontsize=7)
+    axes[0].set_yticks(range(len(result.metrics)))
+    axes[0].set_yticklabels(result.metrics, fontsize=7)
+    axes[0].set_title("Spearman correlation")
+    figure.colorbar(image, ax=axes[0], fraction=0.046)
+
+    for axis, (first, second) in zip(axes[1:], available, strict=True):
+        pairs = np.array(
+            [(row[first], row[second]) for row in rows if first in row and second in row]
+        )
+        axis.scatter(pairs[:, 0], pairs[:, 1], s=12, alpha=0.55, edgecolor="none")
+        correlation = result.matrix[result.metrics.index(first), result.metrics.index(second)]
+        axis.set_xlabel(first)
+        axis.set_ylabel(second)
+        axis.set_title(f"rho = {correlation:+.2f}  (n = {len(pairs)})")
+        axis.grid(alpha=0.25)
+
+    figure.tight_layout()
+    output.parent.mkdir(parents=True, exist_ok=True)
+    figure.savefig(output, dpi=140)
+    plt.close(figure)
+    return output

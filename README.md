@@ -131,6 +131,20 @@ uv run alife-scaling plot \
 The figure shows best fitness per generation, structure against predictability over time, and the
 tradeoff scatter colored by generation. Repeat `--run LABEL=PATH` to overlay runs.
 
+## Relating the measures
+
+```bash
+uv run alife-scaling analyze \
+  --runs outputs/*/runs.csv \
+  --cost-dir outputs/pps-evolve-6type \
+  --output outputs/analysis
+```
+
+Writes a Spearman correlation matrix with Fisher confidence intervals over every metric shared by
+the supplied runs, a figure, and an analytic compute-cost table. `cost.py` documents why the FLOP
+counts are analytic rather than taken from XLA. See `RESEARCH.md` for the measured result, which
+contradicts the assumption that the least compressible world is the most emergent.
+
 ## Multiple particle types
 
 `--types K` generalizes the homogeneous model to `K` interacting types:

@@ -1,6 +1,14 @@
 import argparse
+import csv
 from pathlib import Path
 
+from alife_scaling.analysis import (
+    correlate,
+    cost_table,
+    load_runs,
+    shared_metrics,
+    write_correlations,
+)
 from alife_scaling.config import SimulationConfig
 from alife_scaling.experiments import (
     run_pps_evolution,
@@ -8,7 +16,7 @@ from alife_scaling.experiments import (
     run_search,
     run_sweep,
 )
-from alife_scaling.plots import plot_evolution
+from alife_scaling.plots import plot_correlations, plot_evolution
 from alife_scaling.pps import PPSConfig
 
 
@@ -97,11 +105,33 @@ def build_parser() -> argparse.ArgumentParser:
         help="label and generations.csv path; repeat to overlay runs",
     )
     plot.add_argument("--output", type=Path, required=True)
+
+    analyze = commands.add_parser("analyze", help="relate emergence measures and compute cost")
+    analyze.add_argument("--runs", type=Path, nargs="+", required=True, help="runs.csv paths")
+    analyze.add_argument("--cost-dir", type=Path, nargs="*", default=[], help="experiment dirs")
+    analyze.add_argument("--output", type=Path, required=True)
     return parser
 
 
 def main(argv: list[str] | None = None) -> None:
     args = build_parser().parse_args(argv)
+    if args.command == "analyze":
+        rows = load_runs(args.runs)
+        metrics = shared_metrics(rows)
+        result = correlate(rows, metrics)
+        args.output.mkdir(parents=True, exist_ok=True)
+        write_correlations(result, args.output / "correlations.csv")
+        plot_correlations(result, rows, args.output / "correlations.png")
+        if args.cost_dir:
+            costs = cost_table(list(args.cost_dir))
+            if costs:
+                with (args.output / "costs.csv").open("w", newline="") as handle:
+                    writer = csv.DictWriter(handle, fieldnames=list(costs[0]))
+                    writer.writeheader()
+                    writer.writerows(costs)
+        print(f"Analyzed {len(rows)} runs over {len(metrics)} metrics into {args.output}")
+        return
+
     if args.command == "plot":
         runs = {}
         for entry in args.run:

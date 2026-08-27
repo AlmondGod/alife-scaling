@@ -53,6 +53,37 @@ these as separate archive axes rather than one sum.
 The natural behavioral archive axes are Lyapunov exponent, macro predictability, and spatial
 entropy, with the state metrics kept as independent anti-shortcut objectives alongside VLM novelty.
 
+## Measured relations between the emergence proxies
+
+Analysis over 488 full-scale PPS evaluations (`alife-scaling analyze`) tests the hypothesis that
+the most emergent world is the least compressible one. It does not hold:
+
+- Compression against CLIP-ASAL open-endedness is `rho = -0.07`, CI `[-0.16, +0.02]`; against
+  structured fraction it is `rho = -0.05`, CI `[-0.14, +0.04]`. Both are indistinguishable from
+  zero, so the Kolmogorov proxy carries essentially no information about either the observer's
+  judgement or actual structure formation.
+- What compression does track is chaos: `rho = -0.86` against the finite-time Lyapunov exponent and
+  `rho = -0.83` against state-embedding open-endedness. Incompressibility is measuring disorder,
+  which is the failure mode the emergence literature warns about rather than a signal of
+  organization.
+- The relation is degenerate rather than merely weak. Only the 13 runs above `0.5` compression
+  separate cleanly, and they are the dead ones (mean structured fraction `0.007`, mean Lyapunov
+  `0.0007`). Within the `[0.35, 0.45]` band that holds 134 runs, structured fraction spans the full
+  `0.00` to `0.81` range, so compressibility cannot rank live worlds at all.
+- The two open-endedness observers barely agree: state embeddings against CLIP embeddings is
+  `rho = +0.13`. Observer choice, not the metric formula, dominates the score.
+- CLIP open-endedness leans positive on structure (`+0.28`) and predictability (`+0.26`), the
+  opposite sign from compression. The vision model prefers organized, coarse-grainable worlds while
+  compression prefers noisy ones, and the two are near-orthogonal.
+- Structured fraction and density-state entropy are `rho = +0.97`, so the four-term evolution
+  fitness effectively double-counts aggregation. Collapse them before adding further objectives.
+
+Compute cost is accounted analytically in `cost.py` because XLA's `cost_analysis` counts a scanned
+loop body once rather than per iteration. The 40-generation six-type run cost `8.2e12` analytic
+flops across 320 evaluations, at `1.28e10` flops and 16 MB of peak scratch per 1,000-step rollout.
+Wall clock is not simulation-bound: about 4.7 s of each 17 s evaluation is the two rollouts, and the
+rest is numpy metrics plus CLIP, so optimizing the simulator would not pay off yet.
+
 ## Phase 3: physically grounded worlds
 
 Port the observer/search interface to Microcosmos and sweep Reynolds number as a physical control
